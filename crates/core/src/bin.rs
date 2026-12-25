@@ -18,6 +18,10 @@ const DAY: i64 = 86_400;
 /// Spare space given back when the drive is too full to write a bin record.
 const RESERVE: &str = "reserve";
 const RESERVE_BYTES: usize = 256 * 1024;
+/// Marks an entry that is being deleted for good.
+const DOOMED: &str = ".deleting-";
+/// Longest file name, in bytes.
+const NAME_MAX: usize = 255;
 
 /// Folder names directly under a root that are never taken as a whole.
 const STANDARD: &[&str] = &[
@@ -107,7 +111,9 @@ impl Bin {
             return Err(Error::Protected);
         }
         // Never the bin itself, anything inside it, or a folder that holds it.
-        if self.stores.iter().any(|s| full.starts_with(&s.dir) || s.dir.starts_with(&full)) {
+        // Letter case is ignored, as phone storage does not tell names apart by it.
+        let low = fold(&full);
+        if self.stores.iter().any(|s| low.starts_with(fold(&s.dir)) || fold(&s.dir).starts_with(&low)) {
             return Err(Error::Protected);
         }
         let store = self
@@ -121,15 +127,24 @@ impl Bin {
                 return Err(Error::Protected);
             }
             if let Ok(rel) = full.strip_prefix(&s.root) {
-                if UNTOUCHABLE.iter().any(|u| rel.starts_with(u)) {
+                let rel = fold(rel);
+                if untouchable(&rel) {
                     return Err(Error::Protected);
                 }
-                if meta.is_dir() && STANDARD.iter().any(|d| rel == Path::new(d)) {
+                // Nor a folder that holds an untouchable one.
+                if meta.is_dir()
+                    && (STANDARD.iter().any(|d| rel == fold(Path::new(d)))
+                        || UNTOUCHABLE.iter().any(|u| fold(Path::new(u)).starts_with(&rel)))
+                {
                     return Err(Error::Protected);
                 }
             }
         }
         if fs::metadata(&store.dir)?.dev() != meta.dev() {
+            return Err(Error::OtherDrive);
+        }
+        // A drive mounted inside a folder would be wiped when the bin is emptied.
+        if meta.is_dir() && holds_mount(&full) {
             return Err(Error::OtherDrive);
         }
         Ok((full, meta, store))
@@ -165,8 +180,10 @@ impl Bin {
         let moved = write_record(store, &entry, &item).and_then(|_| {
             let data = entry.join("data");
             fs::create_dir(&data)?;
-            rename_new(&full, &data.join(full.file_name().ok_or(Error::Protected)?))?;
-            Ok(())
+            // `data` is new and empty, so there is nothing to write over.
+            fs::rename(&full, data.join(full.file_name().ok_or(Error::Protected)?)).map_err(|e| {
+                if e.raw_os_error() == Some(libc::EXDEV) { Error::OtherDrive } else { e.into() }
+            })
         });
         if let Err(e) = moved {
             // Only ever removes what is empty or what this call wrote.
@@ -183,6 +200,11 @@ impl Bin {
     pub fn add_duplicates(&self, keep: &Target, remove: &[Target]) -> Result<Vec<(PathBuf, Result<Item>)>> {
         let keep_meta = fs::symlink_metadata(&keep.path).map_err(|_| Error::NoKeeper)?;
         if !keep_meta.is_file() || keep_meta.len() != keep.size || keep_meta.mtime() != keep.modified {
+            return Err(Error::NoKeeper);
+        }
+        // A copy that is already in the bin will be deleted, so it keeps nothing.
+        let real = fold(&keep.path.canonicalize().map_err(|_| Error::NoKeeper)?);
+        if self.stores.iter().any(|s| real.starts_with(fold(&s.dir))) {
             return Err(Error::NoKeeper);
         }
         Ok(remove
@@ -224,18 +246,23 @@ impl Bin {
     /// if the old name is taken, the item gets "(restored)" added to it.
     pub fn restore(&self, id: &str) -> Result<PathBuf> {
         let (entry, item, store) = self.find(id)?;
-        // A record that was tampered with must not place files elsewhere.
-        let safe = item.original.starts_with(&store.root)
-            && !item.original.components().any(|c| c == Component::ParentDir);
-        if !safe {
-            return Err(Error::Protected);
-        }
+        // A record that was tampered with, or a folder since swapped for a link,
+        // must not place files elsewhere.
         let name = item.original.file_name().ok_or(Error::Protected)?;
         let parent = item.original.parent().ok_or(Error::Protected)?;
+        if !parent.starts_with(&store.root) || item.original.components().any(|c| c == Component::ParentDir) {
+            return Err(Error::Protected);
+        }
+        // Checked before making folders, so none get made through a link.
+        let seen = parent.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).ok_or(Error::Protected)?;
+        let rest = parent.strip_prefix(seen).map_err(|_| Error::Protected)?;
+        self.may_place(&seen.canonicalize()?.join(rest), store)?;
         fs::create_dir_all(parent)?;
+        let parent = parent.canonicalize()?;
+        self.may_place(&parent, store)?;
         let held = entry.join("data").join(name);
         for n in 0..1000 {
-            let to = if n == 0 { item.original.clone() } else { parent.join(restored_name(&item, n)) };
+            let to = if n == 0 { parent.join(name) } else { parent.join(restored_name(&item, n)) };
             match rename_new(&held, &to) {
                 Ok(()) => {
                     remove_entry(&entry);
@@ -248,13 +275,34 @@ impl Bin {
         Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
     }
 
+    fn may_place(&self, dir: &Path, store: &Store) -> Result<()> {
+        let low = fold(dir);
+        let ok = match dir.strip_prefix(&store.root) {
+            Ok(rel) => !untouchable(&fold(rel)) && !self.stores.iter().any(|s| low.starts_with(fold(&s.dir))),
+            Err(_) => false,
+        };
+        if ok { Ok(()) } else { Err(Error::Protected) }
+    }
+
     /// Deletes these items for good. Returns the bytes freed.
     pub fn empty(&self, ids: &[String]) -> Result<u64> {
         let mut freed = 0;
-        for id in ids {
-            let (entry, item, _) = self.find(id)?;
-            // remove_dir_all does not follow links.
-            fs::remove_dir_all(&entry)?;
+        for (n, id) in ids.iter().enumerate() {
+            if ids[..n].contains(id) {
+                continue;
+            }
+            let (entry, item, store) = self.find(id)?;
+            // Claimed by a rename first, so that a restore running at the same
+            // time either gets the whole item or nothing.
+            let doomed = store.dir.join(format!("{DOOMED}{id}"));
+            fs::rename(&entry, &doomed).map_err(gone)?;
+            // remove_dir_all does not follow links. The record goes last, so
+            // that an item that could not be deleted stays listed.
+            if let Err(e) = fs::remove_dir_all(doomed.join("data")) {
+                let _ = fs::rename(&doomed, &entry);
+                return Err(e.into());
+            }
+            fs::remove_dir_all(&doomed)?;
             freed += item.size;
         }
         Ok(freed)
@@ -262,7 +310,21 @@ impl Bin {
 
     /// Deletes items binned at least [`KEEP_DAYS`] ago. Returns the bytes freed.
     pub fn purge_expired(&self, at: i64) -> Result<u64> {
-        let due: Vec<String> = self.list().into_iter().filter(|i| at >= i.expires).map(|i| i.id).collect();
+        // Finishes deletes that were cut off.
+        for s in &self.stores {
+            for e in fs::read_dir(&s.dir).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().starts_with(DOOMED) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                    let _ = fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        // A damaged `expires` alone never cuts the 30 days short.
+        let due: Vec<String> = self
+            .list()
+            .into_iter()
+            .filter(|i| at >= i.expires && at.saturating_sub(i.binned) >= KEEP_DAYS * DAY)
+            .map(|i| i.id)
+            .collect();
         self.empty(&due)
     }
 }
@@ -299,10 +361,16 @@ fn write_record(store: &Store, entry: &Path, item: &Item) -> Result<()> {
     };
     match write() {
         Err(e) if e.kind() == io::ErrorKind::StorageFull && fs::remove_file(store.dir.join(RESERVE)).is_ok() => {
-            write().map_err(Into::into)
+            write().map_err(Error::from)
         }
-        r => r.map_err(Into::into),
+        r => r.map_err(Error::from),
+    }?;
+    // The record must be on the drive before the file moves. Some phone storage
+    // refuses to sync folders, which is no reason to stop.
+    for d in [entry, &store.dir] {
+        let _ = File::open(d).and_then(|f| f.sync_all());
     }
+    Ok(())
 }
 
 /// Entries that have both a record and the thing it describes.
@@ -310,7 +378,14 @@ fn read_store(store: &Store) -> Vec<(PathBuf, Item)> {
     let Ok(dir) = fs::read_dir(&store.dir) else { return Vec::new() };
     dir.flatten()
         .filter_map(|e| {
+            // A link standing in for an entry or its data could lead anywhere.
+            if !e.file_type().ok()?.is_dir() {
+                return None;
+            }
             let entry = e.path();
+            if !fs::symlink_metadata(entry.join("data")).ok()?.is_dir() {
+                return None;
+            }
             let item: Item = serde_json::from_slice(&fs::read(entry.join("item.json")).ok()?).ok()?;
             if e.file_name() != OsString::from(&item.id) {
                 return None;
@@ -331,17 +406,48 @@ fn remove_entry(entry: &Path) {
 fn restored_name(item: &Item, n: u32) -> OsString {
     let path = &item.original;
     let tag = if n == 1 { " (restored)".to_string() } else { format!(" (restored {n})") };
-    let (stem, ext) = match (item.is_dir, path.file_stem(), path.extension()) {
-        (false, Some(stem), Some(ext)) => (stem, Some(ext)),
-        _ => (path.file_name().unwrap_or_default(), None),
-    };
-    let mut name = stem.to_os_string();
-    name.push(tag);
-    if let Some(ext) = ext {
-        name.push(".");
-        name.push(ext);
+    let whole = path.file_name().unwrap_or_default().to_string_lossy();
+    let (mut stem, mut ext) = (whole.to_string(), String::new());
+    if let (false, Some(s), Some(e)) = (item.is_dir, path.file_stem(), path.extension()) {
+        // An "extension" too long to keep is treated as part of the name.
+        if e.len() < 32 {
+            stem = s.to_string_lossy().into_owned();
+            ext = format!(".{}", e.to_string_lossy());
+        }
     }
-    name
+    // Shortened so that a long name can still come back.
+    while stem.len() + tag.len() + ext.len() > NAME_MAX {
+        stem.pop();
+    }
+    format!("{stem}{tag}{ext}").into()
+}
+
+fn fold(path: &Path) -> PathBuf {
+    path.as_os_str().to_ascii_lowercase().into()
+}
+
+fn untouchable(rel: &Path) -> bool {
+    UNTOUCHABLE.iter().any(|u| rel.starts_with(u))
+}
+
+/// Whether anything is mounted at or under `dir`, bind mounts included.
+fn holds_mount(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStringExt;
+    let Ok(table) = fs::read("/proc/self/mountinfo") else { return false };
+    table.split(|&b| b == b'\n').filter_map(|line| line.split(|&b| b == b' ').nth(4)).any(|field| {
+        // Spaces and the like are written as \ooo.
+        let mut path = Vec::new();
+        let mut i = 0;
+        while i < field.len() {
+            let code = (field[i] == b'\\')
+                .then(|| field.get(i + 1..i + 4))
+                .flatten()
+                .and_then(|d| u8::from_str_radix(std::str::from_utf8(d).ok()?, 8).ok());
+            path.push(code.unwrap_or(field[i]));
+            i += if code.is_some() { 4 } else { 1 };
+        }
+        PathBuf::from(OsString::from_vec(path)).starts_with(dir)
+    })
 }
 
 /// A rename that fails with `AlreadyExists` instead of replacing.
@@ -359,16 +465,29 @@ fn rename_new(from: &Path, to: &Path) -> Result<()> {
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
         // Android's shared storage does not know the flag.
-        Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::EPERM) => {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
-            }
-            fs::rename(from, to)?;
-            Ok(())
-        }
+        Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::EPERM) => Ok(rename_claimed(from, to)?),
         Some(libc::EXDEV) => Err(Error::OtherDrive),
         _ => Err(e.into()),
     }
+}
+
+/// The same without the flag: the name is taken first by making something
+/// empty there, which fails if it is in use, and the rename goes over that.
+fn rename_claimed(from: &Path, to: &Path) -> io::Result<()> {
+    let is_dir = fs::symlink_metadata(from)?.is_dir();
+    if is_dir {
+        fs::create_dir(to)?;
+    } else {
+        File::create_new(to)?;
+    }
+    fs::rename(from, to).inspect_err(|_| {
+        // Only what is still empty goes.
+        if is_dir {
+            let _ = fs::remove_dir(to);
+        } else if fs::symlink_metadata(to).is_ok_and(|m| m.len() == 0) {
+            let _ = fs::remove_file(to);
+        }
+    })
 }
 
 fn tree_size(path: &Path) -> u64 {
