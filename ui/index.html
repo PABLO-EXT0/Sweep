@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Sweep</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Sweep</h1>
+    <p id="disk"></p>
+    <p id="status"></p>
+    <p id="message" role="status"></p>
+  </header>
+  <section id="permission" hidden>
+    <p>Sweep needs "All files access" to find what takes up space.</p>
+    <button id="allow">Allow access</button>
+  </section>
+  <main id="app" hidden>
+    <nav>
+      <button id="scan">Scan</button>
+      <button id="cancel" hidden>Stop</button>
+    </nav>
+    <p id="areas"></p>
+    <div id="findings"></div>
+    <nav id="actions" hidden>
+      <button id="all">Select all / none</button>
+      <button id="toBin">Move to bin</button>
+      <button id="send">Send videos to VidSize</button>
+    </nav>
+    <h2>Bin</h2>
+    <div id="bin"></div>
+    <nav><button id="empty" hidden>Empty now</button></nav>
+  </main>
+  <footer>
+    <h2>Updates</h2>
+    <label><input type="checkbox" id="auto"> Check when Sweep starts</label>
+    <p id="update"></p>
+    <nav>
+      <button id="check">Check for updates</button>
+      <button id="install" hidden>Install</button>
+    </nav>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+:root { color-scheme: dark; }
+body { margin: 0 auto; max-width: 760px; padding: env(safe-area-inset-top) 16px 32px; background: #101216; color: #e8e8e8; font: 15px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+h2 { margin-top: 28px; }
+button { background: #242a33; color: inherit; border: 1px solid #3a424f; border-radius: 8px; padding: 9px 14px; font: inherit; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #252a32; }
+.row .text { flex: 1; min-width: 0; }
+.row small { display: block; color: #9aa2ad; }
+.row img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+.set { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.set button { padding: 2px; }
+.set .kept { border-color: #45b8a6; border-width: 3px; }
+#message { color: #f2c14e; }
+[hidden] { display: none !important; }
