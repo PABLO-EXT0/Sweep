@@ -269,6 +269,8 @@ struct Acted {
 struct State {
     records: Vec<Record>,
     acted: Vec<Acted>,
+    /// Photos the user chose to keep, so that a newer list does not forget.
+    chosen: HashSet<PathBuf>,
     areas: BTreeMap<Area, u64>,
     scanned_at: Option<i64>,
     week: Option<Week>,
@@ -390,8 +392,10 @@ impl Session {
         {
             let mut state = self.lock();
             let acted = std::mem::take(&mut state.acted);
+            let chosen = std::mem::take(&mut state.chosen);
             *state = State {
                 acted,
+                chosen,
                 ..State::default()
             };
         }
@@ -590,6 +594,18 @@ impl Session {
             let mut state = self.lock();
             // Checked under the lock, so nothing binned meanwhile comes back.
             state.records = records.into_iter().filter(Record::valid).collect();
+            let State {
+                records, chosen, ..
+            } = &mut *state;
+            for r in records.iter_mut().filter(|r| !r.finding.set.is_empty()) {
+                let keep: Vec<usize> = (0..r.targets.len())
+                    .filter(|&i| chosen.contains(&r.targets[i].path))
+                    .collect();
+                if !keep.is_empty() {
+                    r.keep = keep;
+                    refresh(r);
+                }
+            }
             self.view_of(&state)
         };
         emit(Event::Results(Box::new(view)));
@@ -702,7 +718,7 @@ impl Session {
             bytes: target.size,
             note,
             path: target.path.to_string_lossy().into_owned(),
-            thumb: drawable(&target.path),
+            thumb: pictured(&target.path),
             estimate: None,
             sure: true,
             kept: Vec::new(),
@@ -734,7 +750,15 @@ impl Session {
         }
         r.keep = keep;
         refresh(r);
-        Ok(r.finding.clone())
+        let (finding, targets) = (r.finding.clone(), r.targets.clone());
+        for (i, t) in targets.into_iter().enumerate() {
+            if finding.keep.contains(&i) {
+                state.chosen.insert(t.path);
+            } else {
+                state.chosen.remove(&t.path);
+            }
+        }
+        Ok(finding)
     }
 
     /// Moves the findings' files to the bin.
@@ -922,8 +946,20 @@ impl Session {
     }
 
     /// A small JPEG of a finding's file, or of `index` in its `kept` or `set`.
+    /// Photos only; see [`Session::video`].
     pub fn thumbnail(&self, id: &str, list: Option<&str>, index: usize) -> Option<Vec<u8>> {
-        let path = {
+        thumbnail(&self.pictured(id, list, index)?)
+    }
+
+    /// The same file, if it is a video, for the app to take a frame from.
+    pub fn video(&self, id: &str, list: Option<&str>, index: usize) -> Option<PathBuf> {
+        let path = self.pictured(id, list, index)?;
+        let file = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+        (file && Kind::of(&path) == Kind::Video).then_some(path)
+    }
+
+    fn pictured(&self, id: &str, list: Option<&str>, index: usize) -> Option<PathBuf> {
+        Some({
             let state = self.lock();
             let r = state.records.iter().find(|r| r.finding.id == id)?;
             match list {
@@ -938,8 +974,7 @@ impl Session {
                 Some("set") if !r.finding.set.is_empty() => r.targets.get(index)?.path.clone(),
                 Some(_) => return None,
             }
-        };
-        thumbnail(&path)
+        })
     }
 
     /// Saves today's sizes and compares them with about a week ago.
@@ -1040,7 +1075,7 @@ fn shown(f: &FileEntry) -> Shown {
         name: name(&f.path),
         path: f.path.to_string_lossy().into_owned(),
         bytes: f.size,
-        thumb: drawable(&f.path),
+        thumb: pictured(&f.path),
     }
 }
 
@@ -1053,6 +1088,11 @@ fn age(seconds: i64) -> String {
         _ => (days / 365, "year"),
     };
     format!("{n} {unit}{} old", if n == 1 { "" } else { "s" })
+}
+
+/// Whether there is likely a thumbnail: a photo Sweep reads, or a video.
+fn pictured(path: &Path) -> bool {
+    drawable(path) || Kind::of(path) == Kind::Video
 }
 
 fn drawable(path: &Path) -> bool {

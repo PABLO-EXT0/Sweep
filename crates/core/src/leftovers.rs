@@ -2,6 +2,7 @@
 //! their data, so only known places are looked at, nothing is guessed from
 //! names in `~/.config` or `~/.local/share`, and links are never followed.
 
+use crate::Kind;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, Metadata};
 use std::os::unix::fs::MetadataExt;
@@ -180,7 +181,13 @@ pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
                 for top in ["Android/media", "Android/obb"] {
                     for (name, rel) in f.children(top) {
                         if is_app_id(&name, 2) && !installed(&name) {
-                            f.folder(&rel, "Files of an app that is not installed.", false);
+                            // Chat apps keep what people sent and received here.
+                            let reason = if top == "Android/media" && f.holds_media(&rel) {
+                                "App not installed. It holds photos, videos or files you may want."
+                            } else {
+                                "Files of an app that is not installed."
+                            };
+                            f.folder(&rel, reason, false);
                         }
                     }
                 }
@@ -244,6 +251,32 @@ impl Finder<'_> {
             .filter_map(|e| e.file_name().into_string().ok())
             .map(|n| (n.clone(), format!("{rel}/{n}")))
             .collect()
+    }
+
+    /// Whether there are photos, videos, sound or documents anywhere inside.
+    fn holds_media(&self, rel: &str) -> bool {
+        let mut todo: Vec<PathBuf> = self.real_dir(rel).map(|d| d.0).into_iter().collect();
+        while let Some(dir) = todo.pop() {
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                match e.file_type() {
+                    Ok(t) if t.is_dir() => todo.push(e.path()),
+                    Ok(t) if t.is_file() => {
+                        let kind = Kind::of(&e.path());
+                        if matches!(
+                            kind,
+                            Kind::Photo | Kind::Video | Kind::Audio | Kind::Document
+                        ) {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
     }
 
     fn folder(&mut self, rel: &str, reason: &str, sure: bool) {
@@ -385,6 +418,23 @@ mod tests {
             found(h, Platform::Linux, &[]),
             [".cache/pip", "Downloads/old.part"]
         );
+    }
+
+    #[test]
+    fn a_removed_apps_media_is_pointed_out() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path();
+        put(h, "Android/media/com.chat/Media/Images/a.jpg", 0);
+        put(h, "Android/media/com.tool/cache.bin", 0);
+        let env = LeftoverEnv {
+            home: h.into(),
+            installed: vec!["com.here".into()],
+            platform: Platform::Android,
+        };
+        for l in find(&env, &AtomicBool::new(false)) {
+            let said = l.reason.contains("you may want");
+            assert_eq!(said, l.path.ends_with("com.chat"), "{l:?}");
+        }
     }
 
     #[test]

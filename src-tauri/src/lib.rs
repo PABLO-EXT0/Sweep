@@ -15,6 +15,18 @@ use phone as platform;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // WebKitGTK often shows a blank window on NVIDIA with these paths on.
+    // Set before any thread or webview exists, and only if the user has not.
+    #[cfg(target_os = "linux")]
+    for (name, value) in [
+        ("WEBKIT_DISABLE_DMABUF_RENDERER", "1"),
+        ("__NV_DISABLE_EXPLICIT_SYNC", "1"),
+    ] {
+        if std::env::var_os(name).is_none() {
+            std::env::set_var(name, value);
+        }
+    }
+
     let builder = tauri::Builder::default();
 
     // Registered first: a second start shows this window and ends.

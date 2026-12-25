@@ -133,7 +133,10 @@ fn scan(app: &AppHandle, session: &Session) {
                 let free = view.disk.free;
                 let _ = app.emit("low-space", LowSpace { free });
             }
-            app.emit("scan-done", view)
+            let done = app.emit("scan-done", view);
+            // Only now, so that asking to notify comes after a first result.
+            platform::watch_space(app);
+            done
         }
         Ok(Err(Error::Cancelled)) => app.emit("scan-cancelled", session.view()),
         Ok(Err(e)) => failed(format!("The scan failed ({e}).")),
@@ -227,8 +230,11 @@ pub async fn thumbnail(
     list: Option<String>,
     index: Option<usize>,
 ) -> Result<Option<String>, String> {
-    with(app, move |_, s| {
-        let jpeg = s.thumbnail(&id, list.as_deref(), index.unwrap_or(0));
+    with(app, move |app, s| {
+        let (list, index) = (list.as_deref(), index.unwrap_or(0));
+        let jpeg = s
+            .thumbnail(&id, list, index)
+            .or_else(|| platform::video_frame(app, &s.video(&id, list, index)?));
         Ok(jpeg.map(|j| {
             let data = base64::engine::general_purpose::STANDARD.encode(j);
             format!("data:image/jpeg;base64,{data}")

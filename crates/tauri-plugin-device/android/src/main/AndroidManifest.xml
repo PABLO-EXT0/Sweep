@@ -13,6 +13,9 @@
     <!-- Lets Sweep hand an update to Android's installer, which asks the user. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The low-space warning while Sweep is closed. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <queries>
         <package android:name="com.vidsize.app" />
     </queries>

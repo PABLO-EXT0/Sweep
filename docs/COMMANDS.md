@@ -50,7 +50,7 @@ Actions take only ids that the app handed out, never paths.
   "bytes": 5000,              // what binning it takes (for a set: without the kept photos)
   "note": "Also in Videos",
   "path": "/home/u/Downloads/film (1).mp4",
-  "thumb": false,             // thumbnail(id) can draw it
+  "thumb": false,             // a photo or video: ask thumbnail(id), which may say null
   "estimate": null,           // big only: rough size after shrinking. Say "about"
   "sure": true,               // false: the user should look first; don't preselect
   "kept": [ /* Shown */ ],    // twin: the copy that stays. set: the photos that stay
@@ -87,7 +87,7 @@ always stays) or one out-of-focus photo (`set` empty; binning takes that photo).
 | `bin_restore` | `{ ids: [binId] }` | `{ "restored": [binId], "failed": [Failure] }` |
 | `bin_empty` | `{ ids: [binId] }` | `{ "freed": 0 }`. **For good: ask first.** Pass the ids the user saw |
 | `send_to_vidsize` | `{ ids: [findingId] }` | `{ "sent": 2, "missing": false }`. `missing`: VidSize is not there. Videos only |
-| `thumbnail` | `{ id, list?: "kept" \| "set", index? }` | a `data:image/jpeg` address, or null (videos, HEIC, …) |
+| `thumbnail` | `{ id, list?: "kept" \| "set", index? }` | a `data:image/jpeg` address, or null (HEIC, …). Videos give a frame: on Linux only if `ffmpeg` is installed |
 | `update_check` | | `{ "available": true, "version": "0.1.1", "notes": "…" }` |
 | `update_install` | | `{ "ok": true, "message": "…" }`. Only from an Install button, after a check |
 | `update_settings_get` | | `{ "autoCheck": true }`. Call `update_check` at start only if on |
@@ -123,5 +123,12 @@ and `grow` wait for VidSize to report back; `sent` for Boxcar.
 
 ## Not there yet
 
-- Low-space **notification** while Sweep is closed: needs a background job.
+- Low-space notification while Sweep is closed **on Linux**: nothing runs then.
+
+## Low-space notification (Android)
+
+After the first finished scan, Sweep schedules a check about twice a day and
+asks once to show notifications (Android 13+). It warns once each time free
+space falls under 10% or, on a large drive, 10 GB; tapping opens Sweep. It only
+warns and never deletes. There is no command or event for it.
 - "Frees X here" via Boxcar.

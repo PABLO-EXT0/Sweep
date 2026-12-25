@@ -29,6 +29,11 @@ struct Granted {
 }
 
 #[derive(Deserialize)]
+struct Frame {
+    data: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Apps {
     apps: Vec<String>,
 }
@@ -61,6 +66,18 @@ impl<R: Runtime> Device<R> {
 
     pub fn send_videos(&self, paths: &[PathBuf]) -> Result<Sent, String> {
         self.call("sendVideos", json!({ "paths": paths }))
+    }
+
+    /// A frame of a video as a base64 JPEG, if Android can read one.
+    pub fn video_frame(&self, path: &Path) -> Result<Option<String>, String> {
+        Ok(self
+            .call::<Frame>("videoFrame", json!({ "path": path }))?
+            .data)
+    }
+
+    /// Schedules the low-space check and, once, asks to show notifications.
+    pub fn watch_space(&self) -> Result<(), String> {
+        self.call::<Value>("watchSpace", json!({})).map(drop)
     }
 
     /// Tells the media library that files came or went.

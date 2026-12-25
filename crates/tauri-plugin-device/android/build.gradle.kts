@@ -28,5 +28,6 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core:1.13.1")
+    implementation("androidx.work:work-runtime:2.9.1")
     implementation(project(":tauri-android"))
 }
