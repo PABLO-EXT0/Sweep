@@ -68,7 +68,9 @@ let F = null, key = '';
 const labs = $('#labs'), LB = []; labs.innerHTML = ''; const lab = (h, x, y, z, c, show, pr = 0) => { const e = document.createElement('div'); e.className = 'lab' + (c ? ' hot' : ''); if (c) e.style.setProperty('--c', c); e.innerHTML = h; labs.append(e); LB.push({ e, p: [x, y, z], show, pr }); };
 for (const b of blocks) if (b.w * b.h > IW * ID * .045) lab(b.free ? 'Free' : `${esc(b.n)}<small data-area="${esc(b.n)}">${size(areas[b.n])}</small>`, b.x + b.w / 2, .9, b.y + b.h / 2, null, () => !view || view.k === 'inside', b.v);
 for (const s of sites) { lab(`${esc(s.it.n)}<small>${size(s.it.gb)}</small>`, s.X, s.H + .5, s.Z, G[s.it.g].c, () => s.it.at === 'here' && s.g.visible && (focusI === s.it || focusG === s.it.g) && s.want === 1, s.it.gb); }
-const relabel = () => labs.querySelectorAll('[data-area]').forEach(e => { e.textContent = size(core.area(e.dataset.area) || areas[e.dataset.area]); });
+const relabel = () => { // also keeps towers honest when the list changes without a move to show
+  for (const s of sites) { if (s.it.at === 'out') s.g.visible = false; else if (s.it.at === 'here' && !s.g.visible && !s.pile.visible && !s.lawn.visible) s.g.visible = true; }
+  labs.querySelectorAll('[data-area]').forEach(e => { e.textContent = size(core.area(e.dataset.area)); }); };
 LB.sort((a, b) => b.pr - a.pr);
 const focus = (g, i) => { focusG = g; focusI = i; };
 /* touch */
