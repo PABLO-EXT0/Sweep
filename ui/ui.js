@@ -34,7 +34,7 @@ const row = x => `<li><label><input type="checkbox" data-t="${esc(x.id)}" ${tick
 const head = (t, c) => `<header${c ? ` data-c="${c}"` : ''}><h2>${t}</h2><button type="button" data-a="close" aria-label="Close">${icon('x')}</button></header>`;
 const acts = xs => {
   const vids = xs.filter(x => x.to);
-  return (vids.length ? `<button type="button" class="b1" data-a="shrink">Shrink with VidSize<small>saves about ${size(core.gain(vids))}</small></button>` : '') + `<button type="button" class="${vids.length ? 'b2' : 'b1'}" data-a="bin" ${xs.length && !busy ? '' : 'disabled'}>Move${xs.length > 1 ? ' ' + xs.length : ''} to bin<small>${size(core.sum(xs))}</small></button>`;
+  return (vids.length ? `<button type="button" class="b1" data-a="shrink">Shrink with VidSize<small>saves about ${size(core.gain(vids))}</small></button>` : '') + `<button type="button" class="${vids.length ? 'b2' : 'b1'}" data-a="bin" ${xs.length && !busy ? '' : 'disabled'}>Move${xs.length > 1 ? ' ' + xs.length : ''} to bin${xs.length ? `<small>${size(core.sum(xs))}</small>` : ''}</button>`;
 };
 const chosen = () => view?.k === 'item' ? [view.v].filter(x => x.at === 'here') : core.S.items.filter(x => ticks.has(x.id) && x.at === 'here');
 const bars = (o, plus) => { const m = Math.max(...o.map(r => r[1]), 1e-9); return `<ul class="bars">${o.map(([n, v, sub]) => `<li><b>${esc(n)}</b><em>${plus}${size(v)}</em><u data-w="${v / m * 100}"></u>${sub ? `<small>${esc(sub)}</small>` : ''}</li>`).join('')}</ul>`; };
