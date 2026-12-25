@@ -1,0 +1,4 @@
+:root{--bg:#190e15;--ink:#fdeee4;--dim:#cbaab3;--panel:#2f1c28;--panel2:#472c3b;--acc:#ff7a59;--onAcc:#2c0d04;--dis:Bungee,Impact,sans-serif;--r:14px}
+#state h1{letter-spacing:-.01em;font-size:34px}#panel h2{font-size:22px}.gb{font-size:26px}
+#labs{position:absolute;inset:0;overflow:hidden;pointer-events:none}.lab{background:#190e15e0;padding:4px 9px;border-radius:9px}.lab.hot{background:var(--c);color:#1d0b10}
+@media(min-width:760px){#state h1{font-size:44px}}
