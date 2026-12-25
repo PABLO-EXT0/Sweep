@@ -1,9 +1,0 @@
-{
-  "name": "sweep",
-  "private": true,
-  "version": "0.1.0",
-  "license": "GPL-3.0-only",
-  "devDependencies": {
-    "@tauri-apps/cli": "2.13.1"
-  }
-}
