@@ -70,7 +70,10 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         background(invoke) {
             val apps = JSArray()
             @Suppress("DEPRECATION") // the typed form needs Android 13
-            activity.packageManager.getInstalledPackages(0).forEach { apps.put(it.packageName) }
+            // Archived apps and ones removed with their data kept still own their files.
+            activity.packageManager
+                .getInstalledPackages(android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                .forEach { apps.put(it.packageName) }
             JSObject().put("apps", apps)
         }
     }

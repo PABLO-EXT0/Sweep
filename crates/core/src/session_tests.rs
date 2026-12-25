@@ -265,3 +265,21 @@ fn low_space() {
     assert!(!low(1_000_000_000_000, 11_000_000_000));
     assert!(!low(0, 0));
 }
+
+#[test]
+fn a_rescan_keeps_the_chosen_photo() {
+    let (_t, _root, s) = scanned();
+    let set = one(&s, Group::Blur);
+    s.choose_keepers(&set.id, &[1]).unwrap();
+    // Every list sent while it runs, too.
+    s.scan(Vec::new(), &mut |e| {
+        let Event::Results(v) = e else { return };
+        for f in v.findings.iter().filter(|f| !f.set.is_empty()) {
+            assert_eq!(f.keep, [1]);
+        }
+    })
+    .unwrap();
+    assert_eq!(one(&s, Group::Blur).keep, [1]);
+    assert_eq!(s.bin(&[set.id]).added.len(), 1);
+    assert!(Path::new(&set.set[1].path).exists());
+}

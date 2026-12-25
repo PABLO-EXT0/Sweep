@@ -269,6 +269,8 @@ struct Acted {
 struct State {
     records: Vec<Record>,
     acted: Vec<Acted>,
+    /// Photos the user chose to keep, so that a newer list does not forget.
+    chosen: HashSet<PathBuf>,
     areas: BTreeMap<Area, u64>,
     scanned_at: Option<i64>,
     week: Option<Week>,
@@ -390,8 +392,10 @@ impl Session {
         {
             let mut state = self.lock();
             let acted = std::mem::take(&mut state.acted);
+            let chosen = std::mem::take(&mut state.chosen);
             *state = State {
                 acted,
+                chosen,
                 ..State::default()
             };
         }
@@ -590,6 +594,18 @@ impl Session {
             let mut state = self.lock();
             // Checked under the lock, so nothing binned meanwhile comes back.
             state.records = records.into_iter().filter(Record::valid).collect();
+            let State {
+                records, chosen, ..
+            } = &mut *state;
+            for r in records.iter_mut().filter(|r| !r.finding.set.is_empty()) {
+                let keep: Vec<usize> = (0..r.targets.len())
+                    .filter(|&i| chosen.contains(&r.targets[i].path))
+                    .collect();
+                if !keep.is_empty() {
+                    r.keep = keep;
+                    refresh(r);
+                }
+            }
             self.view_of(&state)
         };
         emit(Event::Results(Box::new(view)));
@@ -734,7 +750,15 @@ impl Session {
         }
         r.keep = keep;
         refresh(r);
-        Ok(r.finding.clone())
+        let (finding, targets) = (r.finding.clone(), r.targets.clone());
+        for (i, t) in targets.into_iter().enumerate() {
+            if finding.keep.contains(&i) {
+                state.chosen.insert(t.path);
+            } else {
+                state.chosen.remove(&t.path);
+            }
+        }
+        Ok(finding)
     }
 
     /// Moves the findings' files to the bin.
