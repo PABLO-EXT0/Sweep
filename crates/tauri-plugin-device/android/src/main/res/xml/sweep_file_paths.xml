@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Videos handed to VidSize. -->
+    <external-path name="shared" path="." />
+    <!-- A downloaded update. -->
+    <cache-path name="cache" path="." />
+</paths>

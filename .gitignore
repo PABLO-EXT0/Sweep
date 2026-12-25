@@ -1,0 +1,5 @@
+target/
+node_modules/
+dist/
+# The Android project is made by `tauri android init`, the schemas by every build.
+src-tauri/gen/

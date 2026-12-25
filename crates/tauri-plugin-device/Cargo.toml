@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-device"
+description = "What Sweep asks of Android: file access, installed apps, hand-overs and updates."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+links = "tauri-plugin-device"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri = { version = "2" }
+serde.workspace = true
+serde_json.workspace = true
