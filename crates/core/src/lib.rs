@@ -9,6 +9,7 @@ pub mod dupes;
 pub mod leftovers;
 pub mod photos;
 pub mod scan;
+pub mod session;
 pub mod types;
 
 pub use types::*;
