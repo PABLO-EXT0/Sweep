@@ -3,8 +3,10 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sweep_core::leftovers::Platform;
@@ -112,8 +114,57 @@ pub fn send_videos(app: &AppHandle, paths: &[PathBuf]) -> Result<Sent, String> {
     })
 }
 
-/// Starts another app without this one's AppImage surroundings, which would
-/// make it load Sweep's libraries. No shell is involved.
+/// A small JPEG of a frame of the video, or nothing if there is no ffmpeg or
+/// it cannot read the file.
+pub fn video_frame(_app: &AppHandle, path: &Path) -> Option<Vec<u8>> {
+    // A second in, to get past a black first frame; shorter videos have none there.
+    frame_at(path, "1").or_else(|| frame_at(path, "0"))
+}
+
+/// Nothing runs while Sweep is closed on a computer: no low-space notification.
+pub fn watch_space(_app: &AppHandle) {}
+
+fn frame_at(path: &Path, seconds: &str) -> Option<Vec<u8>> {
+    // `file:` and the whitelist keep a crafted name or playlist off the network.
+    let mut input = std::ffi::OsString::from("file:");
+    input.push(path);
+    let mut command = Command::new("ffmpeg");
+    command
+        .args(["-nostdin", "-v", "error", "-protocol_whitelist", "file"])
+        .args(["-ss", seconds, "-i"])
+        .arg(input)
+        .args(["-map", "0:V:0", "-frames:v", "1", "-vf"])
+        .arg("scale=256:256:force_original_aspect_ratio=decrease")
+        .args(["-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    outside(&mut command);
+    let mut child = command.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut jpeg = Vec::new();
+        out.read_to_end(&mut jpeg).map(|_| jpeg)
+    });
+    let started = Instant::now();
+    let done = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if started.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let jpeg = reader.join().ok()?.ok()?;
+    (done && !jpeg.is_empty()).then_some(jpeg)
+}
+
+/// Starts another app. No shell is involved.
 fn start(program: &Path, files: &[&PathBuf]) -> std::io::Result<()> {
     let mut command = Command::new(program);
     command
@@ -121,6 +172,16 @@ fn start(program: &Path, files: &[&PathBuf]) -> std::io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    outside(&mut command);
+    let mut child = command.spawn()?;
+    // Collect it when it ends, without waiting here.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Takes this AppImage's surroundings off another program, which would
+/// otherwise load Sweep's libraries.
+fn outside(command: &mut Command) {
     if let Some(mount) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty()) {
         for key in ["APPIMAGE", "APPDIR", "OWD", "ARGV0", "LD_LIBRARY_PATH"] {
             command.env_remove(key);
@@ -137,15 +198,31 @@ fn start(program: &Path, files: &[&PathBuf]) -> std::io::Result<()> {
             }
         }
     }
-    let mut child = command.spawn()?;
-    // Collect it when it ends, without waiting here.
-    std::thread::spawn(move || child.wait());
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draws_a_video_only_if_it_can() {
+        let t = tempfile::tempdir().unwrap();
+        let video = t.path().join("a clip.mp4");
+        fs::write(&video, b"not a video").unwrap();
+        assert_eq!(frame_at(&video, "0"), None);
+        // Without ffmpeg there is nothing more to see.
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=640x360:duration=0.4:rate=10")
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status();
+        if made.is_ok_and(|s| s.success()) {
+            // Shorter than a second: the first frame stands in.
+            let jpeg = frame_at(&video, "1").or_else(|| frame_at(&video, "0"));
+            assert!(jpeg.unwrap().starts_with(&[0xff, 0xd8]));
+        }
+    }
 
     #[test]
     fn notes_itself_and_finds_vidsize_only_while_it_is_there() {

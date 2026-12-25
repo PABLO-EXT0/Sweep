@@ -1,13 +1,21 @@
 package space.vortexmc.sweep.device
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.util.Base64
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -16,6 +24,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -32,6 +41,8 @@ class PathArgs {
 private const val VIDSIZE = "com.vidsize.app"
 // More addresses than this do not fit in one hand-over.
 private const val MOST_SENT = 500
+private const val THUMB_SIDE = 256
+private const val ASK_NOTIFY = 4711
 
 @TauriPlugin
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
@@ -108,6 +119,57 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
                 activity.startActivity(intent)
                 result.put("sent", uris.size).put("missing", false)
             }
+        }
+    }
+
+    /** A frame of a video as a small base64 JPEG; no `data` if there is none. */
+    @Command
+    fun videoFrame(invoke: Invoke) {
+        val args = invoke.parseArgs(PathArgs::class.java)
+        background(invoke) {
+            val result = JSObject()
+            frame(args.path)?.let { result.put("data", it) }
+            result
+        }
+    }
+
+    private fun frame(path: String): String? {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(path)
+            // A second in, to get past a black first frame; shorter videos give their nearest.
+            val bitmap = retriever.getScaledFrameAtTime(
+                1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB_SIDE, THUMB_SIDE
+            ) ?: return null
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            bitmap.recycle()
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            retriever.release()
+        }
+    }
+
+    /** Schedules the low-space check, and asks once to be allowed to notify. */
+    @Command
+    fun watchSpace(invoke: Invoke) {
+        try {
+            SpaceWorker.schedule(activity.applicationContext)
+            val prefs = SpaceWorker.prefs(activity)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !prefs.getBoolean("asked", false) &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                prefs.edit().putBoolean("asked", true).apply()
+                // The answer is not needed: the worker looks each time.
+                ActivityCompat.requestPermissions(
+                    activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY
+                )
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: e.toString())
         }
     }
 
