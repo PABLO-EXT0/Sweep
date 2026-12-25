@@ -126,7 +126,9 @@ fn verify(
     Ok(())
 }
 
-async fn fetch(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+/// `None` when there is nothing at the address: before the first release, the
+/// feed does not exist yet.
+async fn fetch(url: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
     let fail = |e: reqwest::Error| {
         format!(
             "Could not reach the update server. Check the internet connection ({}).",
@@ -140,12 +142,11 @@ async fn fetch(url: &str, limit: usize) -> Result<Vec<u8>, String> {
         .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(fail)?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(fail)?;
+    let response = client.get(url).send().await.map_err(fail)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let mut response = response.error_for_status().map_err(fail)?;
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(fail)? {
         if data.len() + chunk.len() > limit {
@@ -153,7 +154,7 @@ async fn fetch(url: &str, limit: usize) -> Result<Vec<u8>, String> {
         }
         data.extend_from_slice(&chunk);
     }
-    Ok(data)
+    Ok(Some(data))
 }
 
 fn config(app: &AppHandle, name: &str) -> Result<String, String> {
@@ -186,7 +187,10 @@ pub async fn update_check(app: AppHandle, offered: State<'_, Offered>) -> Result
     let url = config(&app, "endpoint")?;
     let current = app.package_info().version.to_string();
     let json = fetch(&url, MAX_FEED).await?;
-    let found = offer(&json, &platform(), &current)?;
+    let found = match json {
+        Some(json) => offer(&json, &platform(), &current)?,
+        None => None,
+    };
     offered.set(found.clone());
     Ok(match found {
         Some(o) => Check {
@@ -268,7 +272,9 @@ async fn install(app: &AppHandle, offer: &Offer) -> Result<String, String> {
         .sha256
         .as_deref()
         .ok_or("The update list has no checksum for this phone.")?;
-    let data = fetch(&offer.package.url, MAX_PACKAGE).await?;
+    let data = fetch(&offer.package.url, MAX_PACKAGE)
+        .await?
+        .ok_or("The update is not on the server. Try again later.")?;
     verify(
         &data,
         &pubkey,
