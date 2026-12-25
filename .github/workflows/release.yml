@@ -132,7 +132,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-          targets: x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Build unsigned release APK (aarch64)
         run: |
@@ -140,7 +140,7 @@ jobs:
           npm ci
           npm run build --if-present
           .github/scripts/android-project.sh
-          npx --no-install tauri android build --ci --apk --target x86_64 \
+          npx --no-install tauri android build --ci --apk --target aarch64 \
             --config "{\"version\":\"$RELEASE_VERSION\"}"
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release*.apk' | head -n 1)
           test -n "$APK" || { echo "Missing built release APK" >&2; exit 1; }
