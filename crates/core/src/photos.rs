@@ -42,7 +42,10 @@ struct Picture {
 fn decode(path: &Path) -> Option<Picture> {
     let (file, _) = dupes::open(path).ok()?;
     let mut file = BufReader::new(file);
-    let format = ImageReader::new(&mut file).with_guessed_format().ok()?.format()?;
+    let format = ImageReader::new(&mut file)
+        .with_guessed_format()
+        .ok()?
+        .format()?;
     file.rewind().ok()?;
     let animated = match format {
         ImageFormat::Png => PngDecoder::new(&mut file).ok()?.is_apng().ok()?,
@@ -67,7 +70,11 @@ fn decode(path: &Path) -> Option<Picture> {
     let orientation = decoder.orientation().ok();
     let full = DynamicImage::from_decoder(decoder).ok()?;
     let (mut width, mut height) = (full.width(), full.height());
-    let mut small = if width.max(height) > 512 { full.thumbnail(512, 512) } else { full };
+    let mut small = if width.max(height) > 512 {
+        full.thumbnail(512, 512)
+    } else {
+        full
+    };
     if let Some(o) = orientation {
         let landscape = small.width() > small.height();
         small.apply_orientation(o);
@@ -86,7 +93,11 @@ fn decode(path: &Path) -> Option<Picture> {
         }
         small = DynamicImage::ImageRgba8(rgba);
     }
-    Some(Picture { small, width, height })
+    Some(Picture {
+        small,
+        width,
+        height,
+    })
 }
 
 /// Decodes each unchanged photo once and keeps what `look` makes of it.
@@ -99,8 +110,14 @@ fn each<T>(
     let photos: Vec<&FileEntry> = files
         .iter()
         .filter(|f| {
-            let ext = f.path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-            ["jpg", "jpeg", "png", "webp"].iter().any(|x| ext.eq_ignore_ascii_case(x))
+            let ext = f
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            ["jpg", "jpeg", "png", "webp"]
+                .iter()
+                .any(|x| ext.eq_ignore_ascii_case(x))
         })
         .collect();
     let mut seen = HashSet::new();
@@ -111,7 +128,9 @@ fn each<T>(
         }
         if dupes::unchanged(f).is_some_and(|m| seen.insert((m.dev(), m.ino()))) {
             // A decoder that panics on a broken file only loses that file.
-            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(&f.path).and_then(&look)));
+            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                decode(&f.path).and_then(&look)
+            }));
             if let Ok(Some(t)) = found {
                 out.push(((*f).clone(), t));
             }
@@ -128,7 +147,11 @@ fn variance(values: impl Iterator<Item = f64>) -> f64 {
         sum += v;
         squares += v * v;
     }
-    if n == 0.0 { 0.0 } else { squares / n - (sum / n) * (sum / n) }
+    if n == 0.0 {
+        0.0
+    } else {
+        squares / n - (sum / n) * (sum / n)
+    }
 }
 
 struct Print {
@@ -192,8 +215,11 @@ pub fn similar(
             None => groups.push((print, vec![file])),
         }
     }
-    let mut out: Vec<SimilarGroup> =
-        groups.into_iter().filter(|(_, f)| f.len() > 1).map(|(_, files)| SimilarGroup { files }).collect();
+    let mut out: Vec<SimilarGroup> = groups
+        .into_iter()
+        .filter(|(_, f)| f.len() > 1)
+        .map(|(_, files)| SimilarGroup { files })
+        .collect();
     out.sort_by_key(|g| std::cmp::Reverse(g.files[1..].iter().map(|f| f.size).sum::<u64>()));
     Ok(out)
 }
@@ -213,7 +239,9 @@ fn sharpness(p: Picture) -> Option<f64> {
             let xs = (tx * w / 4).max(1)..((tx + 1) * w / 4).min(w - 1);
             let ys = (ty * h / 4).max(1)..((ty + 1) * h / 4).min(h - 1);
             best = best.max(variance(ys.flat_map(|y| {
-                xs.clone().map(move |x| at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1) - 4.0 * at(x, y))
+                xs.clone().map(move |x| {
+                    at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1) - 4.0 * at(x, y)
+                })
             })));
         }
     }
@@ -221,8 +249,14 @@ fn sharpness(p: Picture) -> Option<f64> {
 }
 
 /// Photos with no sharp part, blurriest first.
-pub fn blurry(files: &[FileEntry], cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<FileEntry>> {
-    let mut found = each(files, cancel, progress, |p| sharpness(p).filter(|&s| s < BLURRY))?;
+pub fn blurry(
+    files: &[FileEntry],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<FileEntry>> {
+    let mut found = each(files, cancel, progress, |p| {
+        sharpness(p).filter(|&s| s < BLURRY)
+    })?;
     found.sort_by(|a, b| a.1.total_cmp(&b.1));
     Ok(found.into_iter().map(|(f, _)| f).collect())
 }
@@ -250,7 +284,12 @@ mod tests {
 
     fn entry(path: &Path) -> FileEntry {
         let m = std::fs::metadata(path).unwrap();
-        FileEntry { path: path.into(), size: m.len(), modified: m.mtime(), kind: Kind::Photo }
+        FileEntry {
+            path: path.into(),
+            size: m.len(),
+            modified: m.mtime(),
+            kind: Kind::Photo,
+        }
     }
 
     #[test]
@@ -264,14 +303,22 @@ mod tests {
         std::fs::write(t.path().join("bad.jpg"), b"\xff\xd8\xff not a picture").unwrap();
         files.push(entry(&t.path().join("bad.jpg")));
         let groups = similar(&files, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
-        assert_eq!(groups, vec![SimilarGroup { files: vec![original, smaller] }]);
+        assert_eq!(
+            groups,
+            vec![SimilarGroup {
+                files: vec![original, smaller]
+            }]
+        );
     }
 
     #[test]
     fn a_small_change_or_a_plain_picture_is_not_a_match() {
         let t = tempfile::tempdir().unwrap();
         let mut edited = scene(1);
-        for (_, _, p) in edited.enumerate_pixels_mut().filter(|(x, y, _)| *x < 60 && *y < 60) {
+        for (_, _, p) in edited
+            .enumerate_pixels_mut()
+            .filter(|(x, y, _)| *x < 60 && *y < 60)
+        {
             p.0 = p.0.map(|c| c.wrapping_add(128));
         }
         let plain = RgbImage::from_pixel(640, 480, Rgb([9, 9, 9]));
@@ -281,8 +328,12 @@ mod tests {
             save(t.path(), "c.png", &plain),
             save(t.path(), "d.png", &plain),
         ];
-        assert!(similar(&files, &AtomicBool::new(false), &mut |_, _| {}).unwrap().is_empty());
-        assert!(blurry(&files[2..], &AtomicBool::new(false), &mut |_, _| {}).unwrap().is_empty());
+        assert!(similar(&files, &AtomicBool::new(false), &mut |_, _| {})
+            .unwrap()
+            .is_empty());
+        assert!(blurry(&files[2..], &AtomicBool::new(false), &mut |_, _| {})
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -300,7 +351,12 @@ mod tests {
         tagged.extend_from_slice(&jpeg[2..]);
         std::fs::write(t.path().join("turned.jpg"), tagged).unwrap();
         let files = [upright, entry(&t.path().join("turned.jpg"))];
-        assert_eq!(similar(&files, &AtomicBool::new(false), &mut |_, _| {}).unwrap().len(), 1);
+        assert_eq!(
+            similar(&files, &AtomicBool::new(false), &mut |_, _| {})
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -308,8 +364,17 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let soft = save(t.path(), "soft.png", &imageops::blur(&scene(1), 8.0));
         let mut part = imageops::blur(&scene(1), 8.0);
-        imageops::replace(&mut part, &imageops::crop_imm(&scene(1), 0, 0, 200, 200).to_image(), 0, 0);
-        let files = [save(t.path(), "sharp.png", &scene(1)), soft.clone(), save(t.path(), "part.png", &part)];
+        imageops::replace(
+            &mut part,
+            &imageops::crop_imm(&scene(1), 0, 0, 200, 200).to_image(),
+            0,
+            0,
+        );
+        let files = [
+            save(t.path(), "sharp.png", &scene(1)),
+            soft.clone(),
+            save(t.path(), "part.png", &part),
+        ];
         let mut last = (0, 0);
         let found = blurry(&files, &AtomicBool::new(false), &mut |d, n| last = (d, n)).unwrap();
         assert_eq!((found, last), (vec![soft], (3, 3)));

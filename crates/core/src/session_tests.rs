@@ -8,12 +8,19 @@ fn put(root: &Path, rel: &str, content: &[u8], days_old: u64) -> PathBuf {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, content).unwrap();
     let when = SystemTime::now() - Duration::from_secs(days_old * DAY as u64);
-    File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
     path
 }
 
 fn bytes(seed: u8, len: usize) -> Vec<u8> {
-    (0..len).map(|i| seed.wrapping_add((i % 251) as u8)).collect()
+    (0..len)
+        .map(|i| seed.wrapping_add((i % 251) as u8))
+        .collect()
 }
 
 fn photo(tweak: u8) -> image::RgbImage {
@@ -56,7 +63,11 @@ fn scanned() -> (TempDir, PathBuf, Session) {
 }
 
 fn all(s: &Session, group: Group) -> Vec<Finding> {
-    s.view().findings.into_iter().filter(|f| f.group == group).collect()
+    s.view()
+        .findings
+        .into_iter()
+        .filter(|f| f.group == group)
+        .collect()
 }
 
 fn one(s: &Session, group: Group) -> Finding {
@@ -71,16 +82,33 @@ fn finds_the_five_groups() {
     let view = s.view();
     assert!(view.scanned_at.is_some() && !view.scanning);
     let big = one(&s, Group::Big);
-    assert_eq!((big.name.as_str(), big.area, big.estimate), ("film.mp4", Area::Videos, Some(2500)));
+    assert_eq!(
+        (big.name.as_str(), big.area, big.estimate),
+        ("film.mp4", Area::Videos, Some(2500))
+    );
     let twin = one(&s, Group::Twin);
-    assert_eq!((twin.name.as_str(), twin.note.as_str(), twin.kept[0].name.as_str()), ("film (1).mp4", "Also in Videos", "film.mp4"));
+    assert_eq!(
+        (
+            twin.name.as_str(),
+            twin.note.as_str(),
+            twin.kept[0].name.as_str()
+        ),
+        ("film (1).mp4", "Also in Videos", "film.mp4")
+    );
     assert_eq!(one(&s, Group::Old).name, "old.zip");
     assert_eq!(one(&s, Group::Left).name, "thumbnails");
     let set = one(&s, Group::Blur);
-    assert_eq!((set.set.len(), set.keep.as_slice(), set.kept.len()), (2, &[0][..], 1));
+    assert_eq!(
+        (set.set.len(), set.keep.as_slice(), set.kept.len()),
+        (2, &[0][..], 1)
+    );
     // Copies outside the user's own folders are nobody's business.
     assert!(!view.findings.iter().any(|f| f.path.contains("/code/")));
-    let downloads = view.areas.iter().find(|a| a.area == Area::Downloads).unwrap();
+    let downloads = view
+        .areas
+        .iter()
+        .find(|a| a.area == Area::Downloads)
+        .unwrap();
     assert_eq!(downloads.bytes, 18_000);
     assert!(view.disk.capacity > 0 && view.disk.used + view.disk.free == view.disk.capacity);
     assert!(matches!(view.week, Week::NotYet));
@@ -94,12 +122,26 @@ fn finds_the_five_groups() {
 fn bins_restores_and_empties() {
     let (_t, root, s) = scanned();
     let old = one(&s, Group::Old);
-    let used = s.view().areas.iter().find(|a| a.area == Area::Downloads).unwrap().bytes;
+    let used = s
+        .view()
+        .areas
+        .iter()
+        .find(|a| a.area == Area::Downloads)
+        .unwrap()
+        .bytes;
     let done = s.bin(&[old.id.clone(), old.id.clone()]);
     assert_eq!((done.added.len(), done.failed.len()), (1, 0));
     assert!(!root.join("Downloads/old.zip").exists());
     assert_eq!((done.added[0].days_left, s.view().bin_bytes), (30, 6000));
-    assert_eq!(s.view().areas.iter().find(|a| a.area == Area::Downloads).unwrap().bytes, used - 6000);
+    assert_eq!(
+        s.view()
+            .areas
+            .iter()
+            .find(|a| a.area == Area::Downloads)
+            .unwrap()
+            .bytes,
+        used - 6000
+    );
     // Not twice.
     assert_eq!(s.bin(std::slice::from_ref(&old.id)).failed.len(), 1);
 
@@ -191,11 +233,29 @@ fn compares_with_a_week_ago() {
     let (t, _root, s) = setup();
     let then = bin::now() - 7 * DAY;
     fs::create_dir_all(t.path().join("data")).unwrap();
-    fs::write(t.path().join("data/history.json"), format!(r#"[{{"taken":{then},"areas":{{"Downloads":8000}}}}]"#)).unwrap();
+    fs::write(
+        t.path().join("data/history.json"),
+        format!(r#"[{{"taken":{then},"areas":{{"Downloads":8000}}}}]"#),
+    )
+    .unwrap();
     s.scan(Vec::new(), &mut |_| {}).unwrap();
-    let Week::Since { since, areas, largest_new } = s.view().week else { panic!("no week") };
+    let Week::Since {
+        since,
+        areas,
+        largest_new,
+    } = s.view().week
+    else {
+        panic!("no week")
+    };
     assert_eq!(since, then);
-    assert_eq!(areas.iter().find(|a| a.area == Area::Downloads).unwrap().bytes, 10_000);
+    assert_eq!(
+        areas
+            .iter()
+            .find(|a| a.area == Area::Downloads)
+            .unwrap()
+            .bytes,
+        10_000
+    );
     assert!(largest_new.is_some());
 }
 

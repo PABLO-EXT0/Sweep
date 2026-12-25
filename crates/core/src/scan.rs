@@ -34,12 +34,26 @@ pub struct Progress {
 
 /// Lists the regular files under the roots. Links are never followed, each root
 /// stays on its own drive and a file with several names is listed once.
-pub fn scan(opts: &ScanOptions, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<ScanResult> {
-    let skip: Vec<PathBuf> = opts.skip.iter().map(|p| p.canonicalize().unwrap_or_else(|_| p.clone())).collect();
-    let mut walk = Walk { out: ScanResult::default(), seen: HashSet::new() };
+pub fn scan(
+    opts: &ScanOptions,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<ScanResult> {
+    let skip: Vec<PathBuf> = opts
+        .skip
+        .iter()
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
+        .collect();
+    let mut walk = Walk {
+        out: ScanResult::default(),
+        seen: HashSet::new(),
+    };
     for root in &opts.roots {
         // Resolved once, so that overlapping spellings meet.
-        let Ok((root, meta)) = root.canonicalize().and_then(|r| fs::symlink_metadata(&r).map(|m| (r, m))) else {
+        let Ok((root, meta)) = root
+            .canonicalize()
+            .and_then(|r| fs::symlink_metadata(&r).map(|m| (r, m)))
+        else {
             walk.out.unreadable += 1;
             continue;
         };
@@ -95,7 +109,12 @@ impl Walk {
         }
         self.out.total_bytes += meta.blocks() * 512;
         let kind = Kind::of(&path);
-        self.out.files.push(FileEntry { path, size: meta.len(), modified: meta.mtime(), kind });
+        self.out.files.push(FileEntry {
+            path,
+            size: meta.len(),
+            modified: meta.mtime(),
+            kind,
+        });
         true
     }
 
@@ -107,7 +126,10 @@ impl Walk {
     }
 
     fn progress(&self) -> Progress {
-        Progress { files: self.out.files.len() as u64, bytes: self.out.total_bytes }
+        Progress {
+            files: self.out.files.len() as u64,
+            bytes: self.out.total_bytes,
+        }
     }
 }
 
@@ -117,7 +139,12 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
 
     fn run(roots: Vec<PathBuf>, skip: Vec<PathBuf>) -> ScanResult {
-        scan(&ScanOptions { roots, skip }, &AtomicBool::new(false), &mut |_| {}).unwrap()
+        scan(
+            &ScanOptions { roots, skip },
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap()
     }
 
     #[test]
@@ -137,7 +164,10 @@ mod tests {
         symlink(other.path().join("outside"), r.join("filelink")).unwrap();
         fs::set_permissions(r.join("locked"), fs::Permissions::from_mode(0o0)).unwrap();
         let readable_anyway = fs::read_dir(r.join("locked")).is_ok(); // running as root
-        let out = run(vec![r.join("sub"), r.clone(), r.join("sub/a.mp4")], vec![r.join("bin")]);
+        let out = run(
+            vec![r.join("sub"), r.clone(), r.join("sub/a.mp4")],
+            vec![r.join("bin")],
+        );
         fs::set_permissions(r.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
         let videos: Vec<_> = out.files.iter().filter(|f| f.kind == Kind::Video).collect();
         assert_eq!((videos.len(), videos[0].size), (1, 5));
@@ -149,7 +179,10 @@ mod tests {
     fn cancel_and_missing_root() {
         let t = tempfile::tempdir().unwrap();
         assert_eq!(run(vec![t.path().join("no")], vec![]).unreadable, 1);
-        let opts = ScanOptions { roots: vec![t.path().into()], skip: vec![] };
+        let opts = ScanOptions {
+            roots: vec![t.path().into()],
+            skip: vec![],
+        };
         let r = scan(&opts, &AtomicBool::new(true), &mut |_| {});
         assert!(matches!(r, Err(Error::Cancelled)));
     }

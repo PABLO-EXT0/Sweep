@@ -23,7 +23,10 @@ pub struct DupeGroup {
 
 /// Opens a regular file, never through a link and never waiting on a pipe.
 pub(crate) fn open(path: &Path) -> io::Result<(File, Metadata)> {
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -84,7 +87,11 @@ pub fn identical(a: &Path, b: &Path) -> Result<bool> {
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
-    if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { Ok(()) }
+    if cancel.load(Ordering::Relaxed) {
+        Err(Error::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 /// Hash of the whole file, or of its two ends. `None` if it can't be read or changed.
@@ -121,20 +128,41 @@ fn hash(f: &FileEntry, whole: bool, cancel: &AtomicBool) -> Result<Option<blake3
 /// True for a file that looks like an extra copy: downloaded, "copy" or "(1)".
 fn looks_extra(path: &Path) -> bool {
     let downloaded = path.parent().is_some_and(|dir| {
-        dir.iter().any(|c| c.eq_ignore_ascii_case("download") || c.eq_ignore_ascii_case("downloads"))
+        dir.iter()
+            .any(|c| c.eq_ignore_ascii_case("download") || c.eq_ignore_ascii_case("downloads"))
     });
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-    let numbered = stem.strip_suffix(')').and_then(|s| s.rsplit_once('(')).is_some_and(|(_, n)| {
-        (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
-    });
-    downloaded || numbered || stem.split(|c: char| !c.is_alphanumeric()).any(|w| w == "copy")
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    let numbered = stem
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .is_some_and(|(_, n)| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+    downloaded
+        || numbered
+        || stem
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "copy")
 }
 
 /// Groups of duplicates, most reclaimable bytes first. `progress` counts files.
-pub fn find(files: &[FileEntry], cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<DupeGroup>> {
+pub fn find(
+    files: &[FileEntry],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<DupeGroup>> {
     let mut sorted: Vec<&FileEntry> = files.iter().filter(|f| f.size >= MIN_SIZE).collect();
     // Keeper order, kept by every grouping below.
-    sorted.sort_by_cached_key(|f| (looks_extra(&f.path), f.modified, f.path.as_os_str().len(), f.path.clone()));
+    sorted.sort_by_cached_key(|f| {
+        (
+            looks_extra(&f.path),
+            f.modified,
+            f.path.as_os_str().len(),
+            f.path.clone(),
+        )
+    });
     let mut seen = HashSet::new();
     let mut sizes: HashMap<u64, Vec<&FileEntry>> = HashMap::new();
     for f in sorted {
@@ -170,13 +198,20 @@ pub fn find(files: &[FileEntry], cancel: &AtomicBool, progress: &mut dyn FnMut(u
                 done += 1;
                 progress(done, total);
             }
-            out.extend(whole.into_values().filter(|v| v.len() > 1).map(|files| DupeGroup { size, files }));
+            out.extend(
+                whole
+                    .into_values()
+                    .filter(|v| v.len() > 1)
+                    .map(|files| DupeGroup { size, files }),
+            );
         }
     }
     progress(total, total);
     out.sort_by(|a, b| {
         let gain = |g: &DupeGroup| g.size * (g.files.len() as u64 - 1);
-        gain(b).cmp(&gain(a)).then_with(|| a.files[0].path.cmp(&b.files[0].path))
+        gain(b)
+            .cmp(&gain(a))
+            .then_with(|| a.files[0].path.cmp(&b.files[0].path))
     });
     Ok(out)
 }
@@ -189,7 +224,12 @@ mod tests {
 
     fn entry(path: &Path) -> FileEntry {
         let m = fs::symlink_metadata(path).unwrap();
-        FileEntry { path: path.into(), size: m.len(), modified: m.mtime(), kind: Kind::Other }
+        FileEntry {
+            path: path.into(),
+            size: m.len(),
+            modified: m.mtime(),
+            kind: Kind::Other,
+        }
     }
 
     fn write(path: &Path, data: &[u8]) -> FileEntry {
@@ -219,7 +259,10 @@ mod tests {
         let b = write(&t.path().join("b"), &base);
         assert!(identical(&a.path, &b.path).unwrap());
         let groups = run(&[a, m, l, b]);
-        assert_eq!((groups.len(), groups[0].files.len(), groups[0].size), (1, 2, 200_000));
+        assert_eq!(
+            (groups.len(), groups[0].files.len(), groups[0].size),
+            (1, 2, 200_000)
+        );
     }
 
     #[test]
@@ -239,7 +282,10 @@ mod tests {
         }
         assert!(!identical(t.path(), &a.path).unwrap());
         assert!(identical(&a.path, &t.path().join("none")).is_err());
-        let small = [write(&t.path().join("s1"), &[1; 100]), write(&t.path().join("s2"), &[1; 100])];
+        let small = [
+            write(&t.path().join("s1"), &[1; 100]),
+            write(&t.path().join("s2"), &[1; 100]),
+        ];
         assert!(run(&small).is_empty());
     }
 
@@ -268,7 +314,10 @@ mod tests {
         files.push(write(&p("big1"), &[3; 50_000]));
         files.push(write(&p("big2"), &[3; 50_000]));
         let mut ticks = Vec::new();
-        let groups = find(&files, &AtomicBool::new(false), &mut |d, n| ticks.push((d, n))).unwrap();
+        let groups = find(&files, &AtomicBool::new(false), &mut |d, n| {
+            ticks.push((d, n))
+        })
+        .unwrap();
         assert_eq!(groups[0].size, 50_000);
         assert_eq!(groups[1].files[0].path, p("d/x.bin"));
         assert_eq!(ticks.last(), Some(&(6, 6)));

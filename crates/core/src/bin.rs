@@ -25,8 +25,22 @@ const NAME_MAX: usize = 255;
 
 /// Folder names directly under a root that are never taken as a whole.
 const STANDARD: &[&str] = &[
-    "Desktop", "Documents", "Downloads", "Download", "Music", "Pictures", "Videos", "DCIM",
-    "Movies", "Android", ".config", ".local", ".cache", ".var", ".ssh", ".gnupg",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Download",
+    "Music",
+    "Pictures",
+    "Videos",
+    "DCIM",
+    "Movies",
+    "Android",
+    ".config",
+    ".local",
+    ".cache",
+    ".var",
+    ".ssh",
+    ".gnupg",
 ];
 /// Folders under a root in which nothing at all is taken.
 const UNTOUCHABLE: &[&str] = &[".ssh", ".gnupg", ".local/share/keyrings"];
@@ -42,7 +56,11 @@ pub struct Target {
 
 impl From<&FileEntry> for Target {
     fn from(f: &FileEntry) -> Self {
-        Target { path: f.path.clone(), size: f.size, modified: f.modified }
+        Target {
+            path: f.path.clone(),
+            size: f.size,
+            modified: f.modified,
+        }
     }
 }
 
@@ -88,7 +106,10 @@ impl Bin {
             if !reserve.exists() && fs::write(&reserve, vec![1u8; RESERVE_BYTES]).is_err() {
                 let _ = fs::remove_file(&reserve);
             }
-            out.push(Store { root: s.root.canonicalize()?, dir });
+            out.push(Store {
+                root: s.root.canonicalize()?,
+                dir,
+            });
         }
         Ok(Bin { stores: out })
     }
@@ -113,7 +134,11 @@ impl Bin {
         // Never the bin itself, anything inside it, or a folder that holds it.
         // Letter case is ignored, as phone storage does not tell names apart by it.
         let low = fold(&full);
-        if self.stores.iter().any(|s| low.starts_with(fold(&s.dir)) || fold(&s.dir).starts_with(&low)) {
+        if self
+            .stores
+            .iter()
+            .any(|s| low.starts_with(fold(&s.dir)) || fold(&s.dir).starts_with(&low))
+        {
             return Err(Error::Protected);
         }
         let store = self
@@ -134,7 +159,9 @@ impl Bin {
                 // Nor a folder that holds an untouchable one.
                 if meta.is_dir()
                     && (STANDARD.iter().any(|d| rel == fold(Path::new(d)))
-                        || UNTOUCHABLE.iter().any(|u| fold(Path::new(u)).starts_with(&rel)))
+                        || UNTOUCHABLE
+                            .iter()
+                            .any(|u| fold(Path::new(u)).starts_with(&rel)))
                 {
                     return Err(Error::Protected);
                 }
@@ -171,7 +198,11 @@ impl Bin {
         let item = Item {
             id,
             original: full.clone(),
-            size: if meta.is_dir() { tree_size(&full) } else { meta.len() },
+            size: if meta.is_dir() {
+                tree_size(&full)
+            } else {
+                meta.len()
+            },
             is_dir: meta.is_dir(),
             binned: at,
             expires: at + KEEP_DAYS * DAY,
@@ -182,7 +213,11 @@ impl Bin {
             fs::create_dir(&data)?;
             // `data` is new and empty, so there is nothing to write over.
             fs::rename(&full, data.join(full.file_name().ok_or(Error::Protected)?)).map_err(|e| {
-                if e.raw_os_error() == Some(libc::EXDEV) { Error::OtherDrive } else { e.into() }
+                if e.raw_os_error() == Some(libc::EXDEV) {
+                    Error::OtherDrive
+                } else {
+                    e.into()
+                }
             })
         });
         if let Err(e) = moved {
@@ -197,9 +232,16 @@ impl Bin {
 
     /// Removes extra copies. `keep` must still exist and each removed file must
     /// still be byte for byte the same as it, checked right before the move.
-    pub fn add_duplicates(&self, keep: &Target, remove: &[Target]) -> Result<Vec<(PathBuf, Result<Item>)>> {
+    pub fn add_duplicates(
+        &self,
+        keep: &Target,
+        remove: &[Target],
+    ) -> Result<Vec<(PathBuf, Result<Item>)>> {
         let keep_meta = fs::symlink_metadata(&keep.path).map_err(|_| Error::NoKeeper)?;
-        if !keep_meta.is_file() || keep_meta.len() != keep.size || keep_meta.mtime() != keep.modified {
+        if !keep_meta.is_file()
+            || keep_meta.len() != keep.size
+            || keep_meta.mtime() != keep.modified
+        {
             return Err(Error::NoKeeper);
         }
         // A copy that is already in the bin will be deleted, so it keeps nothing.
@@ -213,7 +255,9 @@ impl Bin {
                 let result = match fs::symlink_metadata(&t.path) {
                     Err(e) => Err(gone(e)),
                     // The same file under another spelling or a second name.
-                    Ok(m) if m.dev() == keep_meta.dev() && m.ino() == keep_meta.ino() => Err(Error::NoKeeper),
+                    Ok(m) if m.dev() == keep_meta.dev() && m.ino() == keep_meta.ino() => {
+                        Err(Error::NoKeeper)
+                    }
                     Ok(m) if !m.is_file() => Err(Error::Changed),
                     Ok(_) => match crate::dupes::identical(&keep.path, &t.path) {
                         Ok(true) => self.add(t),
@@ -228,7 +272,12 @@ impl Bin {
 
     /// Everything in the bin, newest first.
     pub fn list(&self) -> Vec<Item> {
-        let mut items: Vec<Item> = self.stores.iter().flat_map(read_store).map(|(_, i)| i).collect();
+        let mut items: Vec<Item> = self
+            .stores
+            .iter()
+            .flat_map(read_store)
+            .map(|(_, i)| i)
+            .collect();
         items.sort_by(|a, b| b.binned.cmp(&a.binned).then(b.id.cmp(&a.id)));
         items
     }
@@ -250,11 +299,19 @@ impl Bin {
         // must not place files elsewhere.
         let name = item.original.file_name().ok_or(Error::Protected)?;
         let parent = item.original.parent().ok_or(Error::Protected)?;
-        if !parent.starts_with(&store.root) || item.original.components().any(|c| c == Component::ParentDir) {
+        if !parent.starts_with(&store.root)
+            || item
+                .original
+                .components()
+                .any(|c| c == Component::ParentDir)
+        {
             return Err(Error::Protected);
         }
         // Checked before making folders, so none get made through a link.
-        let seen = parent.ancestors().find(|p| fs::symlink_metadata(p).is_ok()).ok_or(Error::Protected)?;
+        let seen = parent
+            .ancestors()
+            .find(|p| fs::symlink_metadata(p).is_ok())
+            .ok_or(Error::Protected)?;
         let rest = parent.strip_prefix(seen).map_err(|_| Error::Protected)?;
         self.may_place(&seen.canonicalize()?.join(rest), store)?;
         fs::create_dir_all(parent)?;
@@ -262,7 +319,11 @@ impl Bin {
         self.may_place(&parent, store)?;
         let held = entry.join("data").join(name);
         for n in 0..1000 {
-            let to = if n == 0 { parent.join(name) } else { parent.join(restored_name(&item, n)) };
+            let to = if n == 0 {
+                parent.join(name)
+            } else {
+                parent.join(restored_name(&item, n))
+            };
             match rename_new(&held, &to) {
                 Ok(()) => {
                     remove_entry(&entry);
@@ -278,10 +339,17 @@ impl Bin {
     fn may_place(&self, dir: &Path, store: &Store) -> Result<()> {
         let low = fold(dir);
         let ok = match dir.strip_prefix(&store.root) {
-            Ok(rel) => !untouchable(&fold(rel)) && !self.stores.iter().any(|s| low.starts_with(fold(&s.dir))),
+            Ok(rel) => {
+                !untouchable(&fold(rel))
+                    && !self.stores.iter().any(|s| low.starts_with(fold(&s.dir)))
+            }
             Err(_) => false,
         };
-        if ok { Ok(()) } else { Err(Error::Protected) }
+        if ok {
+            Ok(())
+        } else {
+            Err(Error::Protected)
+        }
     }
 
     /// Deletes these items for good. Returns the bytes freed.
@@ -313,7 +381,9 @@ impl Bin {
         // Finishes deletes that were cut off.
         for s in &self.stores {
             for e in fs::read_dir(&s.dir).into_iter().flatten().flatten() {
-                if e.file_name().to_string_lossy().starts_with(DOOMED) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                if e.file_name().to_string_lossy().starts_with(DOOMED)
+                    && e.file_type().is_ok_and(|t| t.is_dir())
+                {
                     let _ = fs::remove_dir_all(e.path());
                 }
             }
@@ -330,18 +400,31 @@ impl Bin {
 }
 
 fn gone(e: io::Error) -> Error {
-    if e.kind() == io::ErrorKind::NotFound { Error::Gone } else { e.into() }
+    if e.kind() == io::ErrorKind::NotFound {
+        Error::Gone
+    } else {
+        e.into()
+    }
 }
 
 fn new_entry(dir: &Path, at: i64) -> Result<(String, PathBuf)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
-        let id = format!("{at}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let id = format!(
+            "{at}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
         let entry = dir.join(&id);
         match fs::create_dir(&entry) {
             Ok(()) => return Ok((id, entry)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) if e.kind() == io::ErrorKind::StorageFull && fs::remove_file(dir.join(RESERVE)).is_ok() => continue,
+            Err(e)
+                if e.kind() == io::ErrorKind::StorageFull
+                    && fs::remove_file(dir.join(RESERVE)).is_ok() =>
+            {
+                continue
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -360,7 +443,10 @@ fn write_record(store: &Store, entry: &Path, item: &Item) -> Result<()> {
         done
     };
     match write() {
-        Err(e) if e.kind() == io::ErrorKind::StorageFull && fs::remove_file(store.dir.join(RESERVE)).is_ok() => {
+        Err(e)
+            if e.kind() == io::ErrorKind::StorageFull
+                && fs::remove_file(store.dir.join(RESERVE)).is_ok() =>
+        {
             write().map_err(Error::from)
         }
         r => r.map_err(Error::from),
@@ -375,7 +461,9 @@ fn write_record(store: &Store, entry: &Path, item: &Item) -> Result<()> {
 
 /// Entries that have both a record and the thing it describes.
 fn read_store(store: &Store) -> Vec<(PathBuf, Item)> {
-    let Ok(dir) = fs::read_dir(&store.dir) else { return Vec::new() };
+    let Ok(dir) = fs::read_dir(&store.dir) else {
+        return Vec::new();
+    };
     dir.flatten()
         .filter_map(|e| {
             // A link standing in for an entry or its data could lead anywhere.
@@ -386,7 +474,8 @@ fn read_store(store: &Store) -> Vec<(PathBuf, Item)> {
             if !fs::symlink_metadata(entry.join("data")).ok()?.is_dir() {
                 return None;
             }
-            let item: Item = serde_json::from_slice(&fs::read(entry.join("item.json")).ok()?).ok()?;
+            let item: Item =
+                serde_json::from_slice(&fs::read(entry.join("item.json")).ok()?).ok()?;
             if e.file_name() != OsString::from(&item.id) {
                 return None;
             }
@@ -405,7 +494,11 @@ fn remove_entry(entry: &Path) {
 
 fn restored_name(item: &Item, n: u32) -> OsString {
     let path = &item.original;
-    let tag = if n == 1 { " (restored)".to_string() } else { format!(" (restored {n})") };
+    let tag = if n == 1 {
+        " (restored)".to_string()
+    } else {
+        format!(" (restored {n})")
+    };
     let whole = path.file_name().unwrap_or_default().to_string_lossy();
     let (mut stem, mut ext) = (whole.to_string(), String::new());
     if let (false, Some(s), Some(e)) = (item.is_dir, path.file_stem(), path.extension()) {
@@ -433,31 +526,44 @@ fn untouchable(rel: &Path) -> bool {
 /// Whether anything is mounted at or under `dir`, bind mounts included.
 fn holds_mount(dir: &Path) -> bool {
     use std::os::unix::ffi::OsStringExt;
-    let Ok(table) = fs::read("/proc/self/mountinfo") else { return false };
-    table.split(|&b| b == b'\n').filter_map(|line| line.split(|&b| b == b' ').nth(4)).any(|field| {
-        // Spaces and the like are written as \ooo.
-        let mut path = Vec::new();
-        let mut i = 0;
-        while i < field.len() {
-            let code = (field[i] == b'\\')
-                .then(|| field.get(i + 1..i + 4))
-                .flatten()
-                .and_then(|d| u8::from_str_radix(std::str::from_utf8(d).ok()?, 8).ok());
-            path.push(code.unwrap_or(field[i]));
-            i += if code.is_some() { 4 } else { 1 };
-        }
-        PathBuf::from(OsString::from_vec(path)).starts_with(dir)
-    })
+    let Ok(table) = fs::read("/proc/self/mountinfo") else {
+        return false;
+    };
+    table
+        .split(|&b| b == b'\n')
+        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
+        .any(|field| {
+            // Spaces and the like are written as \ooo.
+            let mut path = Vec::new();
+            let mut i = 0;
+            while i < field.len() {
+                let code = (field[i] == b'\\')
+                    .then(|| field.get(i + 1..i + 4))
+                    .flatten()
+                    .and_then(|d| u8::from_str_radix(std::str::from_utf8(d).ok()?, 8).ok());
+                path.push(code.unwrap_or(field[i]));
+                i += if code.is_some() { 4 } else { 1 };
+            }
+            PathBuf::from(OsString::from_vec(path)).starts_with(dir)
+        })
 }
 
 /// A rename that fails with `AlreadyExists` instead of replacing.
 fn rename_new(from: &Path, to: &Path) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::Protected);
+    let c =
+        |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::Protected);
     let (a, b) = (c(from)?, c(to)?);
     // SAFETY: both pointers are valid C strings for the length of the call.
     let r = unsafe {
-        libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), 1u32 /* RENAME_NOREPLACE */)
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            1u32, /* RENAME_NOREPLACE */
+        )
     };
     if r == 0 {
         return Ok(());
@@ -465,7 +571,9 @@ fn rename_new(from: &Path, to: &Path) -> Result<()> {
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
         // Android's shared storage does not know the flag.
-        Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::EPERM) => Ok(rename_claimed(from, to)?),
+        Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::EPERM) => {
+            Ok(rename_claimed(from, to)?)
+        }
         Some(libc::EXDEV) => Err(Error::OtherDrive),
         _ => Err(e.into()),
     }
@@ -491,7 +599,9 @@ fn rename_claimed(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 fn tree_size(path: &Path) -> u64 {
-    let Ok(dir) = fs::read_dir(path) else { return 0 };
+    let Ok(dir) = fs::read_dir(path) else {
+        return 0;
+    };
     dir.flatten()
         .map(|e| match e.metadata() {
             Ok(m) if m.is_dir() => tree_size(&e.path()),

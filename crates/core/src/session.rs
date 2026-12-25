@@ -136,11 +136,19 @@ pub struct NewItem {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "status")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "status"
+)]
 pub enum Week {
     /// There is no scan from about a week ago yet.
     NotYet,
-    Since { since: i64, areas: Vec<AreaSize>, largest_new: Option<NewItem> },
+    Since {
+        since: i64,
+        areas: Vec<AreaSize>,
+        largest_new: Option<NewItem>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -207,7 +215,13 @@ pub enum Stage {
 #[derive(Debug, Clone)]
 pub enum Event {
     /// `files` and `bytes` count the walk; `done` and `total` the later stages.
-    Progress { stage: Stage, files: u64, bytes: u64, done: u64, total: u64 },
+    Progress {
+        stage: Stage,
+        files: u64,
+        bytes: u64,
+        done: u64,
+        total: u64,
+    },
     /// Everything found so far.
     Results(Box<View>),
 }
@@ -225,7 +239,11 @@ struct Record {
 
 impl Record {
     fn removable(&self) -> impl Iterator<Item = &Target> {
-        self.targets.iter().enumerate().filter(|(i, _)| !self.keep.contains(i)).map(|(_, t)| t)
+        self.targets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.keep.contains(i))
+            .map(|(_, t)| t)
     }
 
     /// Every file the finding leans on is still as the scan saw it.
@@ -234,7 +252,10 @@ impl Record {
     }
 
     fn touches(&self, gone: &Path) -> bool {
-        self.targets.iter().chain(&self.keeper).any(|t| t.path.starts_with(gone))
+        self.targets
+            .iter()
+            .chain(&self.keeper)
+            .any(|t| t.path.starts_with(gone))
     }
 }
 
@@ -277,9 +298,22 @@ impl Session {
     pub fn open(mut config: Config) -> Result<Session> {
         let real = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
         config.root = config.root.canonicalize()?;
-        config.downloads = config.downloads.iter().map(real).filter(|d| *d != config.root).collect();
-        config.user_dirs = config.user_dirs.iter().map(real).filter(|d| *d != config.root).collect();
-        let bin = Bin::open(vec![Store { root: config.root.clone(), dir: config.bin_dir.clone() }])?;
+        config.downloads = config
+            .downloads
+            .iter()
+            .map(real)
+            .filter(|d| *d != config.root)
+            .collect();
+        config.user_dirs = config
+            .user_dirs
+            .iter()
+            .map(real)
+            .filter(|d| *d != config.root)
+            .collect();
+        let bin = Bin::open(vec![Store {
+            root: config.root.clone(),
+            dir: config.bin_dir.clone(),
+        }])?;
         // Something that cannot be deleted now stays listed and is tried again.
         let _ = bin.purge_expired(bin::now());
         Ok(Session {
@@ -307,13 +341,21 @@ impl Session {
     fn view_of(&self, state: &State) -> View {
         let disk = disk(&self.config.root);
         let bin_bytes = self.bin.list().iter().map(|i| i.size).sum();
-        let areas: Vec<AreaSize> = state.areas.iter().map(|(&area, &bytes)| AreaSize { area, bytes }).collect();
+        let areas: Vec<AreaSize> = state
+            .areas
+            .iter()
+            .map(|(&area, &bytes)| AreaSize { area, bytes })
+            .collect();
         let listed: u64 = areas.iter().map(|a| a.bytes).sum();
         View {
             scanning: self.scanning.load(Ordering::Relaxed),
             scanned_at: state.scanned_at,
             disk,
-            unscanned: if state.scanned_at.is_some() { disk.used.saturating_sub(listed + bin_bytes) } else { 0 },
+            unscanned: if state.scanned_at.is_some() {
+                disk.used.saturating_sub(listed + bin_bytes)
+            } else {
+                0
+            },
             areas,
             bin_bytes,
             findings: state.records.iter().map(|r| r.finding.clone()).collect(),
@@ -329,10 +371,16 @@ impl Session {
         if self.scanning.swap(true, Ordering::SeqCst) {
             return Ok(false);
         }
+        // Cleared however the scan ends, a panic included.
+        struct Running<'a>(&'a AtomicBool);
+        impl Drop for Running<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _running = Running(&self.scanning);
         self.cancel.store(false, Ordering::Relaxed);
-        let result = self.run(installed, emit);
-        self.scanning.store(false, Ordering::SeqCst);
-        result.map(|()| true)
+        self.run(installed, emit).map(|()| true)
     }
 
     fn run(&self, installed: Vec<String>, emit: &mut dyn FnMut(Event)) -> Result<()> {
@@ -342,20 +390,33 @@ impl Session {
         {
             let mut state = self.lock();
             let acted = std::mem::take(&mut state.acted);
-            *state = State { acted, ..State::default() };
+            *state = State {
+                acted,
+                ..State::default()
+            };
         }
         let mut last = Instant::now();
         let mut tick = move |emit: &mut dyn FnMut(Event), e: Event| {
-            let end = matches!(e, Event::Progress { done, total, .. } if total > 0 && done == total);
+            let end =
+                matches!(e, Event::Progress { done, total, .. } if total > 0 && done == total);
             if end || last.elapsed() >= Duration::from_millis(150) {
                 last = Instant::now();
                 emit(e);
             }
         };
 
-        let opts = ScanOptions { roots: vec![cfg.root.clone()], skip: self.bin.dirs() };
+        let opts = ScanOptions {
+            roots: vec![cfg.root.clone()],
+            skip: self.bin.dirs(),
+        };
         let scan = scan::scan(&opts, cancel, &mut |p| {
-            let e = Event::Progress { stage: Stage::Files, files: p.files, bytes: p.bytes, done: 0, total: 0 };
+            let e = Event::Progress {
+                stage: Stage::Files,
+                files: p.files,
+                bytes: p.bytes,
+                done: 0,
+                total: 0,
+            };
             tick(emit, e);
         })?;
         let now = bin::now();
@@ -363,13 +424,29 @@ impl Session {
         let repos: HashSet<&Path> = scan
             .files
             .iter()
-            .filter_map(|f| f.path.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".git"))?.parent())
+            .filter_map(|f| {
+                f.path
+                    .ancestors()
+                    .find(|a| a.file_name().is_some_and(|n| n == ".git"))?
+                    .parent()
+            })
             // A home folder kept in git would otherwise hide everything.
             .filter(|r| *r != cfg.root)
             .collect();
         let plain = |p: &Path| self.plain(p) && !p.ancestors().any(|a| repos.contains(a));
-        let own = |p: &Path| cfg.user_dirs.iter().chain(&cfg.downloads).any(|d| p.starts_with(d)) && plain(p);
-        let own_files: Vec<FileEntry> = scan.files.iter().filter(|f| own(&f.path)).cloned().collect();
+        let own = |p: &Path| {
+            cfg.user_dirs
+                .iter()
+                .chain(&cfg.downloads)
+                .any(|d| p.starts_with(d))
+                && plain(p)
+        };
+        let own_files: Vec<FileEntry> = scan
+            .files
+            .iter()
+            .filter(|f| own(&f.path))
+            .cloned()
+            .collect();
 
         let mut areas = BTreeMap::new();
         for f in &scan.files {
@@ -380,10 +457,17 @@ impl Session {
             .iter()
             .filter(|f| f.modified > now - 7 * DAY && plain(&f.path))
             .max_by_key(|f| f.size)
-            .map(|f| NewItem { name: name(&f.path), area: self.area(&f.path), bytes: f.size });
+            .map(|f| NewItem {
+                name: name(&f.path),
+                area: self.area(&f.path),
+                bytes: f.size,
+            });
 
         let mut found = Found {
-            big: analyze::big_videos(&scan, cfg.big_bytes).into_iter().filter(|f| plain(&f.path)).collect(),
+            big: analyze::big_videos(&scan, cfg.big_bytes)
+                .into_iter()
+                .filter(|f| plain(&f.path))
+                .collect(),
             old: analyze::old_downloads(&scan, &cfg.downloads, cfg.old_days, now)
                 .into_iter()
                 .filter(|f| f.size >= cfg.old_bytes && plain(&f.path))
@@ -397,25 +481,66 @@ impl Session {
         }
         self.publish(&found, now, emit);
 
-        emit(Event::Progress { stage: Stage::Leftovers, files: 0, bytes: 0, done: 0, total: 0 });
-        let env = LeftoverEnv { home: cfg.root.clone(), installed, platform: cfg.platform };
+        emit(Event::Progress {
+            stage: Stage::Leftovers,
+            files: 0,
+            bytes: 0,
+            done: 0,
+            total: 0,
+        });
+        let env = LeftoverEnv {
+            home: cfg.root.clone(),
+            installed,
+            platform: cfg.platform,
+        };
         found.left = leftovers::find(&env, cancel);
         check(cancel)?;
         self.publish(&found, now, emit);
 
-        let copies: Vec<FileEntry> = own_files.iter().filter(|f| f.size >= cfg.twin_bytes).cloned().collect();
+        let copies: Vec<FileEntry> = own_files
+            .iter()
+            .filter(|f| f.size >= cfg.twin_bytes)
+            .cloned()
+            .collect();
         found.twins = dupes::find(&copies, cancel, &mut |done, total| {
-            tick(emit, Event::Progress { stage: Stage::Copies, files: 0, bytes: 0, done, total });
+            tick(
+                emit,
+                Event::Progress {
+                    stage: Stage::Copies,
+                    files: 0,
+                    bytes: 0,
+                    done,
+                    total,
+                },
+            );
         })?;
         self.publish(&found, now, emit);
 
         // Two passes over the photos, counted as one.
         found.similar = photos::similar(&own_files, cancel, &mut |done, total| {
-            tick(emit, Event::Progress { stage: Stage::Photos, files: 0, bytes: 0, done, total: total * 2 });
+            tick(
+                emit,
+                Event::Progress {
+                    stage: Stage::Photos,
+                    files: 0,
+                    bytes: 0,
+                    done,
+                    total: total * 2,
+                },
+            );
         })?;
         self.publish(&found, now, emit);
         found.blurry = photos::blurry(&own_files, cancel, &mut |done, total| {
-            tick(emit, Event::Progress { stage: Stage::Photos, files: 0, bytes: 0, done: total + done, total: total * 2 });
+            tick(
+                emit,
+                Event::Progress {
+                    stage: Stage::Photos,
+                    files: 0,
+                    bytes: 0,
+                    done: total + done,
+                    total: total * 2,
+                },
+            );
         })?;
         self.publish(&found, now, emit);
 
@@ -429,8 +554,12 @@ impl Session {
 
     /// No hidden or tool folders, and not another app's private files.
     fn plain(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.config.root) else { return false };
-        let hidden = rel.iter().any(|c| c.as_bytes().starts_with(b".") || c == "node_modules");
+        let Ok(rel) = path.strip_prefix(&self.config.root) else {
+            return false;
+        };
+        let hidden = rel
+            .iter()
+            .any(|c| c.as_bytes().starts_with(b".") || c == "node_modules");
         !hidden && !(rel.starts_with("Android/data") || rel.starts_with("Android/obb"))
     }
 
@@ -473,7 +602,11 @@ impl Session {
         let mut claimed: HashSet<PathBuf> = HashSet::new();
         let mut folders: Vec<&Path> = Vec::new();
         for l in &found.left {
-            let target = Target { path: l.path.clone(), size: l.size, modified: l.modified };
+            let target = Target {
+                path: l.path.clone(),
+                size: l.size,
+                modified: l.modified,
+            };
             if l.path.is_dir() {
                 folders.push(&l.path);
             } else {
@@ -484,11 +617,15 @@ impl Session {
             r.finding.sure = l.sure;
             out.push(r);
         }
-        let free = |claimed: &HashSet<PathBuf>, p: &Path| !claimed.contains(p) && !folders.iter().any(|d| p.starts_with(d));
+        let free = |claimed: &HashSet<PathBuf>, p: &Path| {
+            !claimed.contains(p) && !folders.iter().any(|d| p.starts_with(d))
+        };
         // Copies and photos that stay.
         let mut staying: HashSet<PathBuf> = HashSet::new();
         for g in &found.twins {
-            let Some((keep, extra)) = g.files.split_first() else { continue };
+            let Some((keep, extra)) = g.files.split_first() else {
+                continue;
+            };
             staying.insert(keep.path.clone());
             for f in extra {
                 if !free(&claimed, &f.path) || !claimed.insert(f.path.clone()) {
@@ -502,7 +639,8 @@ impl Session {
             }
         }
         for g in &found.similar {
-            let files: Vec<&FileEntry> = g.files.iter().filter(|f| free(&claimed, &f.path)).collect();
+            let files: Vec<&FileEntry> =
+                g.files.iter().filter(|f| free(&claimed, &f.path)).collect();
             if files.len() < 2 {
                 continue;
             }
@@ -518,14 +656,20 @@ impl Session {
             out.push(r);
         }
         for f in &found.blurry {
-            if free(&claimed, &f.path) && !staying.contains(&f.path) && claimed.insert(f.path.clone()) {
+            if free(&claimed, &f.path)
+                && !staying.contains(&f.path)
+                && claimed.insert(f.path.clone())
+            {
                 let mut r = self.record(Group::Blur, f.into(), "Out of focus".into());
                 r.finding.sure = false;
                 out.push(r);
             }
         }
         for f in &found.old {
-            if free(&claimed, &f.path) && !staying.contains(&f.path) && claimed.insert(f.path.clone()) {
+            if free(&claimed, &f.path)
+                && !staying.contains(&f.path)
+                && claimed.insert(f.path.clone())
+            {
                 out.push(self.record(Group::Old, f.into(), age(now - f.modified)));
             }
         }
@@ -537,7 +681,12 @@ impl Session {
                 out.push(r);
             }
         }
-        out.sort_by(|a, b| b.finding.bytes.cmp(&a.finding.bytes).then_with(|| a.finding.path.cmp(&b.finding.path)));
+        out.sort_by(|a, b| {
+            b.finding
+                .bytes
+                .cmp(&a.finding.bytes)
+                .then_with(|| a.finding.path.cmp(&b.finding.path))
+        });
         out
     }
 
@@ -560,17 +709,27 @@ impl Session {
             set: Vec::new(),
             keep: Vec::new(),
         };
-        Record { finding, targets: vec![target], keep: Vec::new(), keeper: None }
+        Record {
+            finding,
+            targets: vec![target],
+            keep: Vec::new(),
+            keeper: None,
+        }
     }
 
     /// Changes which photos of a set stay. At least one always does.
     pub fn choose_keepers(&self, id: &str, keep: &[usize]) -> std::result::Result<Finding, String> {
         let mut state = self.lock();
-        let r = state.records.iter_mut().find(|r| r.finding.id == id).ok_or("That is no longer on the list.")?;
+        let r = state
+            .records
+            .iter_mut()
+            .find(|r| r.finding.id == id)
+            .ok_or("That is no longer on the list.")?;
         let mut keep = keep.to_vec();
         keep.sort_unstable();
         keep.dedup();
-        if r.finding.set.is_empty() || keep.is_empty() || keep.iter().any(|&i| i >= r.targets.len()) {
+        if r.finding.set.is_empty() || keep.is_empty() || keep.iter().any(|&i| i >= r.targets.len())
+        {
             return Err("Keep at least one photo of the set.".into());
         }
         r.keep = keep;
@@ -594,14 +753,23 @@ impl Session {
             if ids[..n].contains(id) {
                 continue;
             }
-            let fail = |message: String| Failure { id: id.clone(), message };
+            let fail = |message: String| Failure {
+                id: id.clone(),
+                message,
+            };
             let Some(at) = state.records.iter().position(|r| &r.finding.id == id) else {
-                out.failed.push(fail("That is no longer on the list.".into()));
+                out.failed
+                    .push(fail("That is no longer on the list.".into()));
                 continue;
             };
             let record = state.records[at].clone();
-            if record.removable().any(|t| staying.iter().any(|s| s.starts_with(&t.path))) {
-                out.failed.push(fail("This is the copy that stays, so it was left alone.".into()));
+            if record
+                .removable()
+                .any(|t| staying.iter().any(|s| s.starts_with(&t.path)))
+            {
+                out.failed.push(fail(
+                    "This is the copy that stays, so it was left alone.".into(),
+                ));
                 continue;
             }
             let results: Vec<Result<Item>> = match &record.keeper {
@@ -612,7 +780,9 @@ impl Session {
                         Err(e) => vec![Err(e)],
                     }
                 }
-                None if !record.keep.is_empty() && !record.keep.iter().any(|&i| unchanged(&record.targets[i])) => {
+                None if !record.keep.is_empty()
+                    && !record.keep.iter().any(|&i| unchanged(&record.targets[i])) =>
+                {
                     vec![Err(Error::NoKeeper)]
                 }
                 None => record.removable().map(|t| self.bin.add(t)).collect(),
@@ -634,8 +804,9 @@ impl Session {
             let mut records = vec![state.records.remove(at)];
             let mut waiting = HashSet::new();
             for item in moved {
-                let (gone, kept): (Vec<Record>, Vec<Record>) =
-                    std::mem::take(&mut state.records).into_iter().partition(|r| r.touches(&item.original));
+                let (gone, kept): (Vec<Record>, Vec<Record>) = std::mem::take(&mut state.records)
+                    .into_iter()
+                    .partition(|r| r.touches(&item.original));
                 state.records = kept;
                 records.extend(gone);
                 let area = self.item_area(&item);
@@ -652,7 +823,11 @@ impl Session {
     }
 
     fn item_area(&self, item: &Item) -> Area {
-        if item.is_dir { Area::Apps } else { self.area(&item.original) }
+        if item.is_dir {
+            Area::Apps
+        } else {
+            self.area(&item.original)
+        }
     }
 
     fn entry(&self, item: &Item, now: i64) -> BinEntry {
@@ -681,7 +856,10 @@ impl Session {
         for id in ids {
             let item = items.iter().find(|i| &i.id == id);
             match self.bin.restore(id) {
-                Err(e) => out.failed.push(Failure { id: id.clone(), message: e.to_string() }),
+                Err(e) => out.failed.push(Failure {
+                    id: id.clone(),
+                    message: e.to_string(),
+                }),
                 Ok(path) => {
                     out.restored.push(id.clone());
                     if let Some(item) = item {
@@ -700,15 +878,23 @@ impl Session {
                 }
             }
         }
-        let (back, waiting): (Vec<Acted>, Vec<Acted>) =
-            std::mem::take(&mut state.acted).into_iter().partition(|a| a.waiting.is_empty());
+        let (back, waiting): (Vec<Acted>, Vec<Acted>) = std::mem::take(&mut state.acted)
+            .into_iter()
+            .partition(|a| a.waiting.is_empty());
         state.acted = waiting;
         for record in back.into_iter().flat_map(|a| a.records) {
-            if record.valid() && !state.records.iter().any(|r| r.finding.id == record.finding.id) {
+            if record.valid()
+                && !state
+                    .records
+                    .iter()
+                    .any(|r| r.finding.id == record.finding.id)
+            {
                 state.records.push(record);
             }
         }
-        state.records.sort_by_key(|r| std::cmp::Reverse(r.finding.bytes));
+        state
+            .records
+            .sort_by_key(|r| std::cmp::Reverse(r.finding.bytes));
         out
     }
 
@@ -717,7 +903,9 @@ impl Session {
         let mut state = self.lock();
         let freed = self.bin.empty(ids);
         let left: HashSet<String> = self.bin.list().into_iter().map(|i| i.id).collect();
-        state.acted.retain(|a| a.waiting.iter().all(|id| left.contains(id)));
+        state
+            .acted
+            .retain(|a| a.waiting.iter().all(|id| left.contains(id)));
         freed
     }
 
@@ -740,7 +928,13 @@ impl Session {
             let r = state.records.iter().find(|r| r.finding.id == id)?;
             match list {
                 None => r.targets.first()?.path.clone(),
-                Some("kept") => r.keeper.iter().chain(r.keep.iter().map(|&i| &r.targets[i])).nth(index)?.path.clone(),
+                Some("kept") => r
+                    .keeper
+                    .iter()
+                    .chain(r.keep.iter().map(|&i| &r.targets[i]))
+                    .nth(index)?
+                    .path
+                    .clone(),
                 Some("set") if !r.finding.set.is_empty() => r.targets.get(index)?.path.clone(),
                 Some(_) => return None,
             }
@@ -749,29 +943,52 @@ impl Session {
     }
 
     /// Saves today's sizes and compares them with about a week ago.
-    fn remember(&self, areas: &BTreeMap<Area, u64>, largest_new: Option<NewItem>, now: i64) -> Week {
+    fn remember(
+        &self,
+        areas: &BTreeMap<Area, u64>,
+        largest_new: Option<NewItem>,
+        now: i64,
+    ) -> Week {
         #[derive(Serialize, Deserialize)]
         struct Day {
             taken: i64,
             areas: BTreeMap<Area, u64>,
         }
         let path = self.config.data_dir.join("history.json");
-        let mut days: Vec<Day> =
-            fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        days.retain(|d| d.taken <= now && now - d.taken <= HISTORY_DAYS * DAY && d.taken / DAY != now / DAY);
-        let week = match days.iter().filter(|d| now - d.taken >= 6 * DAY).max_by_key(|d| d.taken) {
+        let mut days: Vec<Day> = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        days.retain(|d| {
+            d.taken <= now && now - d.taken <= HISTORY_DAYS * DAY && d.taken / DAY != now / DAY
+        });
+        let week = match days
+            .iter()
+            .filter(|d| now - d.taken >= 6 * DAY)
+            .max_by_key(|d| d.taken)
+        {
             None => Week::NotYet,
             Some(base) => {
                 let mut grew: Vec<AreaSize> = areas
                     .iter()
-                    .map(|(&area, &b)| AreaSize { area, bytes: b.saturating_sub(base.areas.get(&area).copied().unwrap_or(0)) })
+                    .map(|(&area, &b)| AreaSize {
+                        area,
+                        bytes: b.saturating_sub(base.areas.get(&area).copied().unwrap_or(0)),
+                    })
                     .filter(|a| a.bytes > 0)
                     .collect();
                 grew.sort_by_key(|a| std::cmp::Reverse(a.bytes));
-                Week::Since { since: base.taken, areas: grew, largest_new }
+                Week::Since {
+                    since: base.taken,
+                    areas: grew,
+                    largest_new,
+                }
             }
         };
-        days.push(Day { taken: now, areas: areas.clone() });
+        days.push(Day {
+            taken: now,
+            areas: areas.clone(),
+        });
         // Losing the history only means "This week" starts over.
         if let Ok(bytes) = serde_json::to_vec(&days) {
             let _ = fs::create_dir_all(&self.config.data_dir).and_then(|()| {
@@ -785,12 +1002,17 @@ impl Session {
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
-    if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { Ok(()) }
+    if cancel.load(Ordering::Relaxed) {
+        Err(Error::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 fn unchanged(t: &Target) -> bool {
-    fs::symlink_metadata(&t.path)
-        .is_ok_and(|m| m.mtime() == t.modified && (m.is_dir() || (m.is_file() && m.len() == t.size)))
+    fs::symlink_metadata(&t.path).is_ok_and(|m| {
+        m.mtime() == t.modified && (m.is_dir() || (m.is_file() && m.len() == t.size))
+    })
 }
 
 /// Brings a set's numbers in line with what stays.
@@ -798,15 +1020,28 @@ fn refresh(r: &mut Record) {
     r.finding.bytes = r.removable().map(|t| t.size).sum();
     r.finding.keep = r.keep.clone();
     r.finding.kept = r.keep.iter().map(|&i| r.finding.set[i].clone()).collect();
-    r.finding.note = format!("{} almost the same, {} stay{}", r.targets.len(), r.keep.len(), if r.keep.len() == 1 { "s" } else { "" });
+    r.finding.note = format!(
+        "{} almost the same, {} stay{}",
+        r.targets.len(),
+        r.keep.len(),
+        if r.keep.len() == 1 { "s" } else { "" }
+    );
 }
 
 fn name(path: &Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn shown(f: &FileEntry) -> Shown {
-    Shown { name: name(&f.path), path: f.path.to_string_lossy().into_owned(), bytes: f.size, thumb: drawable(&f.path) }
+    Shown {
+        name: name(&f.path),
+        path: f.path.to_string_lossy().into_owned(),
+        bytes: f.size,
+        thumb: drawable(&f.path),
+    }
 }
 
 fn age(seconds: i64) -> String {
@@ -821,8 +1056,13 @@ fn age(seconds: i64) -> String {
 }
 
 fn drawable(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-    ["jpg", "jpeg", "png", "webp"].iter().any(|x| ext.eq_ignore_ascii_case(x))
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    ["jpg", "jpeg", "png", "webp"]
+        .iter()
+        .any(|x| ext.eq_ignore_ascii_case(x))
 }
 
 fn thumbnail(path: &Path) -> Option<Vec<u8>> {
@@ -830,24 +1070,32 @@ fn thumbnail(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let (file, _) = dupes::open(path).ok()?;
-    let mut reader = ImageReader::new(std::io::BufReader::new(file)).with_guessed_format().ok()?;
+    let mut reader = ImageReader::new(std::io::BufReader::new(file))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = Limits::default();
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
     let orientation = decoder.orientation().ok();
-    let mut small = DynamicImage::from_decoder(decoder).ok()?.thumbnail(THUMB_SIDE, THUMB_SIDE);
+    let mut small = DynamicImage::from_decoder(decoder)
+        .ok()?
+        .thumbnail(THUMB_SIDE, THUMB_SIDE);
     if let Some(o) = orientation {
         small.apply_orientation(o);
     }
     let mut out = Cursor::new(Vec::new());
-    DynamicImage::ImageRgb8(small.to_rgb8()).write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+    DynamicImage::ImageRgb8(small.to_rgb8())
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .ok()?;
     Some(out.into_inner())
 }
 
 /// The drive `path` is on. All zero if it cannot be read.
 pub fn disk(path: &Path) -> Disk {
-    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return Disk::default() };
+    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return Disk::default();
+    };
     // SAFETY: `statvfs` is plain data, so zeroes are a valid value.
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: a valid C string and a valid place to write to.
@@ -859,7 +1107,12 @@ pub fn disk(path: &Path) -> Disk {
     let (block, blocks, avail) = (s.f_frsize as u64, s.f_blocks as u64, s.f_bavail as u64);
     let capacity = blocks * block;
     let free = (avail * block).min(capacity);
-    Disk { capacity, used: capacity - free, free, low: low(capacity, free) }
+    Disk {
+        capacity,
+        used: capacity - free,
+        free,
+        low: low(capacity, free),
+    }
 }
 
 /// Under a tenth of the drive, or under 10 GB on a large one.

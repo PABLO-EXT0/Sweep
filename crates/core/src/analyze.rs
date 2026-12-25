@@ -54,7 +54,11 @@ pub fn overview(scan: &ScanResult, root: &Path) -> Overview {
                 k.bytes += f.size;
                 k.files += 1;
             }
-            None => kinds.push(KindTotal { kind: f.kind, bytes: f.size, files: 1 }),
+            None => kinds.push(KindTotal {
+                kind: f.kind,
+                bytes: f.size,
+                files: 1,
+            }),
         }
     }
     kinds.sort_by_key(|k| std::cmp::Reverse(k.bytes));
@@ -74,7 +78,9 @@ pub fn overview(scan: &ScanResult, root: &Path) -> Overview {
 pub fn folder(scan: &ScanResult, dir: &Path) -> Vec<FolderSize> {
     let mut sizes: HashMap<&std::ffi::OsStr, (u64, u64)> = HashMap::new();
     for f in &scan.files {
-        let Ok(rest) = f.path.strip_prefix(dir) else { continue };
+        let Ok(rest) = f.path.strip_prefix(dir) else {
+            continue;
+        };
         let mut parts = rest.iter();
         if let (Some(first), Some(_)) = (parts.next(), parts.next()) {
             let e = sizes.entry(first).or_default();
@@ -82,27 +88,51 @@ pub fn folder(scan: &ScanResult, dir: &Path) -> Vec<FolderSize> {
             e.1 += 1;
         }
     }
-    let mut out: Vec<FolderSize> =
-        sizes.into_iter().map(|(n, (bytes, files))| FolderSize { path: dir.join(n), bytes, files }).collect();
+    let mut out: Vec<FolderSize> = sizes
+        .into_iter()
+        .map(|(n, (bytes, files))| FolderSize {
+            path: dir.join(n),
+            bytes,
+            files,
+        })
+        .collect();
     out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
     out
 }
 
 pub fn big_videos(scan: &ScanResult, min_bytes: u64) -> Vec<FileEntry> {
-    by_size(scan.files.iter().filter(|f| f.kind == Kind::Video && f.size >= min_bytes))
+    by_size(
+        scan.files
+            .iter()
+            .filter(|f| f.kind == Kind::Video && f.size >= min_bytes),
+    )
 }
 
 /// Files in the download folders not changed for `older_than_days`, biggest first.
-pub fn old_downloads(scan: &ScanResult, download_dirs: &[PathBuf], older_than_days: u32, now: i64) -> Vec<FileEntry> {
+pub fn old_downloads(
+    scan: &ScanResult,
+    download_dirs: &[PathBuf],
+    older_than_days: u32,
+    now: i64,
+) -> Vec<FileEntry> {
     let limit = now - i64::from(older_than_days) * DAY;
-    by_size(scan.files.iter().filter(|f| f.modified < limit && download_dirs.iter().any(|d| f.path.starts_with(d))))
+    by_size(
+        scan.files
+            .iter()
+            .filter(|f| f.modified < limit && download_dirs.iter().any(|d| f.path.starts_with(d))),
+    )
 }
 
 /// A ROUGH GUESS of the size after re-encoding: half for videos, 60% for
 /// JPEG and PNG, unchanged for everything else. The content is not looked at,
 /// so the real result can be far off, or not smaller at all.
 pub fn estimate_shrunk(file: &FileEntry) -> u64 {
-    let ext = file.path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = file
+        .path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     match file.kind {
         Kind::Video => file.size / 2,
         Kind::Photo if matches!(ext.as_str(), "jpg" | "jpeg" | "png") => file.size / 5 * 3,
@@ -121,12 +151,19 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn of(scan: &ScanResult, roots: &[PathBuf], now: i64) -> Snapshot {
-        let mut roots: Vec<PathBuf> = roots.iter().map(|r| r.canonicalize().unwrap_or_else(|_| r.clone())).collect();
+        let mut roots: Vec<PathBuf> = roots
+            .iter()
+            .map(|r| r.canonicalize().unwrap_or_else(|_| r.clone()))
+            .collect();
         roots.sort();
         roots.dedup();
         let mut folders = BTreeMap::new();
         for f in &scan.files {
-            let Some(root) = roots.iter().filter(|r| f.path.starts_with(r)).max_by_key(|r| r.as_os_str().len()) else {
+            let Some(root) = roots
+                .iter()
+                .filter(|r| f.path.starts_with(r))
+                .max_by_key(|r| r.as_os_str().len())
+            else {
                 continue;
             };
             for dir in f.path.ancestors().skip(1).take_while(|d| *d != root) {
@@ -137,7 +174,11 @@ impl Snapshot {
                 }
             }
         }
-        Snapshot { taken: now, roots, folders }
+        Snapshot {
+            taken: now,
+            roots,
+            folders,
+        }
     }
 }
 
@@ -189,19 +230,31 @@ pub enum WeekGrowth {
 pub fn growth(history: &[Snapshot], current: &Snapshot) -> WeekGrowth {
     let base = history
         .iter()
-        .filter(|s| s.roots == current.roots && (DAY..=8 * DAY).contains(&(current.taken - s.taken)))
+        .filter(|s| {
+            s.roots == current.roots && (DAY..=8 * DAY).contains(&(current.taken - s.taken))
+        })
         .min_by_key(|s| s.taken);
-    let Some(base) = base else { return WeekGrowth::NotEnoughHistory };
+    let Some(base) = base else {
+        return WeekGrowth::NotEnoughHistory;
+    };
     let since = base.taken;
     let mut folders: Vec<Growth> = current
         .folders
         .iter()
         .filter_map(|(path, &size)| {
             let grew_bytes = size.saturating_sub(base.folders.get(path).copied().unwrap_or(0));
-            (grew_bytes > 0).then(|| Growth { path: path.clone(), grew_bytes, since })
+            (grew_bytes > 0).then(|| Growth {
+                path: path.clone(),
+                grew_bytes,
+                since,
+            })
         })
         .collect();
-    folders.sort_by(|a, b| b.grew_bytes.cmp(&a.grew_bytes).then_with(|| a.path.cmp(&b.path)));
+    folders.sort_by(|a, b| {
+        b.grew_bytes
+            .cmp(&a.grew_bytes)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     WeekGrowth::Since { since, folders }
 }
 
@@ -210,7 +263,12 @@ mod tests {
     use super::*;
 
     fn file(path: &str, size: u64, modified: i64) -> FileEntry {
-        FileEntry { path: path.into(), size, modified, kind: Kind::of(Path::new(path)) }
+        FileEntry {
+            path: path.into(),
+            size,
+            modified,
+            kind: Kind::of(Path::new(path)),
+        }
     }
 
     fn sample() -> ScanResult {
@@ -220,7 +278,11 @@ mod tests {
             file("/r/Downloads/old.zip", 30, 0),
             file("/r/loose.txt", 1, 0),
         ];
-        ScanResult { files, total_bytes: 141, unreadable: 0 }
+        ScanResult {
+            files,
+            total_bytes: 141,
+            unreadable: 0,
+        }
     }
 
     #[test]
@@ -228,7 +290,14 @@ mod tests {
         let s = sample();
         let o = overview(&s, Path::new("/r"));
         assert_eq!((o.bytes, o.files, o.kinds[0].kind), (141, 4, Kind::Video));
-        assert_eq!(o.folders[0], FolderSize { path: "/r/a".into(), bytes: 110, files: 2 });
+        assert_eq!(
+            o.folders[0],
+            FolderSize {
+                path: "/r/a".into(),
+                bytes: 110,
+                files: 2
+            }
+        );
         assert_eq!(folder(&s, Path::new("/r/a"))[0].path, Path::new("/r/a/x"));
         assert_eq!(big_videos(&s, 100).len(), 1);
         assert!(big_videos(&s, 101).is_empty());
@@ -245,17 +314,35 @@ mod tests {
         let mut s = sample();
         let first = Snapshot::of(&s, &roots, 100 * DAY);
         assert_eq!(first.folders[Path::new("/r/a")], 110);
-        assert_eq!(growth(&load(&path).unwrap(), &first), WeekGrowth::NotEnoughHistory);
+        assert_eq!(
+            growth(&load(&path).unwrap(), &first),
+            WeekGrowth::NotEnoughHistory
+        );
         save(&path, &first).unwrap();
-        save(&path, &Snapshot { taken: first.taken + 5, ..first.clone() }).unwrap();
+        save(
+            &path,
+            &Snapshot {
+                taken: first.taken + 5,
+                ..first.clone()
+            },
+        )
+        .unwrap();
         assert_eq!(load(&path).unwrap().len(), 1);
         s.files.push(file("/r/a/x/new.bin", 7, 0));
         let now = Snapshot::of(&s, &roots, 103 * DAY);
-        let WeekGrowth::Since { folders, .. } = growth(&load(&path).unwrap(), &now) else { panic!() };
+        let WeekGrowth::Since { folders, .. } = growth(&load(&path).unwrap(), &now) else {
+            panic!()
+        };
         assert_eq!(folders.len(), 2);
         assert_eq!(folders[0].grew_bytes, 7);
-        let late = Snapshot { taken: 140 * DAY, ..now };
-        assert_eq!(growth(&load(&path).unwrap(), &late), WeekGrowth::NotEnoughHistory);
+        let late = Snapshot {
+            taken: 140 * DAY,
+            ..now
+        };
+        assert_eq!(
+            growth(&load(&path).unwrap(), &late),
+            WeekGrowth::NotEnoughHistory
+        );
         save(&path, &late).unwrap();
         assert_eq!(load(&path).unwrap().len(), 1);
     }

@@ -40,35 +40,113 @@ pub struct Leftover {
 
 /// Relative to home: (path, reason, sure).
 const LINUX: &[(&str, &str, bool)] = &[
-    (".cache/thumbnails", "Picture previews. They are made again when needed.", true),
-    (".cache/fontconfig", "Font cache. It is rebuilt by itself.", true),
-    (".cache/mesa_shader_cache", "Graphics cache. It is rebuilt by itself.", true),
-    (".cache/mozilla", "Browser cache. Pages are downloaded again.", true),
-    (".cache/google-chrome", "Browser cache. Pages are downloaded again.", true),
-    (".cache/chromium", "Browser cache. Pages are downloaded again.", true),
-    (".cache/BraveSoftware", "Browser cache. Pages are downloaded again.", true),
-    (".cache/pip", "Python package cache. Downloaded again when needed.", true),
-    (".cache/yarn", "JavaScript package cache. Downloaded again when needed.", true),
-    (".npm/_cacache", "JavaScript package cache. Downloaded again when needed.", true),
-    (".cache/go-build", "Go build cache. It is rebuilt by itself.", true),
-    (".cargo/registry/cache", "Rust package downloads. Fetched again when needed.", true),
-    (".cargo/registry/src", "Unpacked Rust packages. Made again when needed.", true),
-    (".gradle/caches", "Gradle build cache. The next build is slower.", false),
-    (".cache/yay", "Package build files. Check for your own changes.", false),
-    (".cache/paru", "Package build files. Check for your own changes.", false),
+    (
+        ".cache/thumbnails",
+        "Picture previews. They are made again when needed.",
+        true,
+    ),
+    (
+        ".cache/fontconfig",
+        "Font cache. It is rebuilt by itself.",
+        true,
+    ),
+    (
+        ".cache/mesa_shader_cache",
+        "Graphics cache. It is rebuilt by itself.",
+        true,
+    ),
+    (
+        ".cache/mozilla",
+        "Browser cache. Pages are downloaded again.",
+        true,
+    ),
+    (
+        ".cache/google-chrome",
+        "Browser cache. Pages are downloaded again.",
+        true,
+    ),
+    (
+        ".cache/chromium",
+        "Browser cache. Pages are downloaded again.",
+        true,
+    ),
+    (
+        ".cache/BraveSoftware",
+        "Browser cache. Pages are downloaded again.",
+        true,
+    ),
+    (
+        ".cache/pip",
+        "Python package cache. Downloaded again when needed.",
+        true,
+    ),
+    (
+        ".cache/yarn",
+        "JavaScript package cache. Downloaded again when needed.",
+        true,
+    ),
+    (
+        ".npm/_cacache",
+        "JavaScript package cache. Downloaded again when needed.",
+        true,
+    ),
+    (
+        ".cache/go-build",
+        "Go build cache. It is rebuilt by itself.",
+        true,
+    ),
+    (
+        ".cargo/registry/cache",
+        "Rust package downloads. Fetched again when needed.",
+        true,
+    ),
+    (
+        ".cargo/registry/src",
+        "Unpacked Rust packages. Made again when needed.",
+        true,
+    ),
+    (
+        ".gradle/caches",
+        "Gradle build cache. The next build is slower.",
+        false,
+    ),
+    (
+        ".cache/yay",
+        "Package build files. Check for your own changes.",
+        false,
+    ),
+    (
+        ".cache/paru",
+        "Package build files. Check for your own changes.",
+        false,
+    ),
 ];
 
-const ANDROID_THUMBNAILS: &[&str] =
-    &[".thumbnails", "DCIM/.thumbnails", "Pictures/.thumbnails", "Movies/.thumbnails", "Music/.thumbnails"];
+const ANDROID_THUMBNAILS: &[&str] = &[
+    ".thumbnails",
+    "DCIM/.thumbnails",
+    "Pictures/.thumbnails",
+    "Movies/.thumbnails",
+    "Music/.thumbnails",
+];
 
 /// Likely leftovers, biggest first. Empty if cancelled.
 pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
-    let Ok(home) = env.home.canonicalize() else { return Vec::new() };
-    let Ok(meta) = fs::metadata(&home) else { return Vec::new() };
+    let Ok(home) = env.home.canonicalize() else {
+        return Vec::new();
+    };
+    let Ok(meta) = fs::metadata(&home) else {
+        return Vec::new();
+    };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let mut f = Finder { home, dev: meta.dev(), cancel, out: Vec::new() };
+    let mut f = Finder {
+        home,
+        dev: meta.dev(),
+        cancel,
+        out: Vec::new(),
+    };
     let installed = |name: &str| env.installed.iter().any(|i| i.eq_ignore_ascii_case(name));
     match env.platform {
         Platform::Linux => {
@@ -78,9 +156,12 @@ pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
             if !env.installed.is_empty() {
                 for (name, rel) in f.children(".var/app") {
                     // Flatpak's own folders are asked too, in case the list is short.
-                    let here = [Path::new("/var/lib/flatpak/app"), &f.home.join(".local/share/flatpak/app")]
-                        .iter()
-                        .any(|d| d.join(&name).exists());
+                    let here = [
+                        Path::new("/var/lib/flatpak/app"),
+                        &f.home.join(".local/share/flatpak/app"),
+                    ]
+                    .iter()
+                    .any(|d| d.join(&name).exists());
                     if is_app_id(&name, 3) && !installed(&name) && !here {
                         f.folder(&rel, "Data of a Flatpak app that is not installed.", false);
                     }
@@ -89,7 +170,11 @@ pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
         }
         Platform::Android => {
             for rel in ANDROID_THUMBNAILS {
-                f.folder(rel, "Picture previews. They are made again when needed.", true);
+                f.folder(
+                    rel,
+                    "Picture previews. They are made again when needed.",
+                    true,
+                );
             }
             if !env.installed.is_empty() {
                 for top in ["Android/media", "Android/obb"] {
@@ -108,7 +193,8 @@ pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
     if cancel.load(Ordering::Relaxed) {
         return Vec::new();
     }
-    f.out.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+    f.out
+        .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
     f.out
 }
 
@@ -116,7 +202,8 @@ pub fn find(env: &LeftoverEnv, cancel: &AtomicBool) -> Vec<Leftover> {
 fn is_app_id(name: &str, parts: usize) -> bool {
     let ok = |p: &str| {
         p.starts_with(|c: char| c.is_ascii_alphabetic())
-            && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
     };
     name.split('.').count() >= parts && name.split('.').all(ok)
 }
@@ -146,8 +233,12 @@ impl Finder<'_> {
 
     /// (name, path relative to home) of what is inside `rel`.
     fn children(&self, rel: &str) -> Vec<(String, String)> {
-        let Some((path, _)) = self.real_dir(rel) else { return Vec::new() };
-        let Ok(entries) = fs::read_dir(path) else { return Vec::new() };
+        let Some((path, _)) = self.real_dir(rel) else {
+            return Vec::new();
+        };
+        let Ok(entries) = fs::read_dir(path) else {
+            return Vec::new();
+        };
         entries
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
@@ -156,7 +247,9 @@ impl Finder<'_> {
     }
 
     fn folder(&mut self, rel: &str, reason: &str, sure: bool) {
-        let Some((path, meta)) = self.real_dir(rel) else { return };
+        let Some((path, meta)) = self.real_dir(rel) else {
+            return;
+        };
         let size = self.size(&path);
         if size > 0 {
             self.push(path, size, &meta, reason, sure);
@@ -164,7 +257,13 @@ impl Finder<'_> {
     }
 
     fn push(&mut self, path: PathBuf, size: u64, meta: &Metadata, reason: &str, sure: bool) {
-        self.out.push(Leftover { path, size, modified: meta.mtime(), reason: reason.into(), sure });
+        self.out.push(Leftover {
+            path,
+            size,
+            modified: meta.mtime(),
+            reason: reason.into(),
+            sure,
+        });
     }
 
     fn size(&self, dir: &Path) -> u64 {
@@ -174,7 +273,9 @@ impl Finder<'_> {
             if self.cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let Ok(entries) = fs::read_dir(dir) else { continue };
+            let Ok(entries) = fs::read_dir(dir) else {
+                continue;
+            };
             for e in entries.flatten() {
                 match e.metadata() {
                     Ok(m) if m.is_dir() && m.dev() == self.dev => todo.push(e.path()),
@@ -192,7 +293,9 @@ impl Finder<'_> {
                 return;
             }
             let path = self.home.join(&rel);
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
             if meta.is_dir() && depth > 0 && !name.starts_with('.') {
                 self.partials(&rel, before, depth - 1);
                 continue;
@@ -200,7 +303,13 @@ impl Finder<'_> {
             let lower = name.to_ascii_lowercase();
             let partial = lower.ends_with(".part") || lower.ends_with(".crdownload");
             if partial && meta.is_file() && meta.dev() == self.dev && meta.mtime() < before {
-                self.push(path, meta.len(), &meta, "Unfinished download, untouched for over a week.", false);
+                self.push(
+                    path,
+                    meta.len(),
+                    &meta,
+                    "Unfinished download, untouched for over a week.",
+                    false,
+                );
             }
         }
     }
@@ -218,11 +327,20 @@ mod tests {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, b"data").unwrap();
         let when = SystemTime::now() - Duration::from_secs(days_old * 86_400);
-        File::options().write(true).open(&p).unwrap().set_modified(when).unwrap();
+        File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
     }
 
     fn found(home: &Path, platform: Platform, installed: &[&str]) -> Vec<String> {
-        let env = LeftoverEnv { home: home.into(), installed: installed.iter().map(|s| s.to_string()).collect(), platform };
+        let env = LeftoverEnv {
+            home: home.into(),
+            installed: installed.iter().map(|s| s.to_string()).collect(),
+            platform,
+        };
         let root = home.canonicalize().unwrap();
         let mut v: Vec<String> = find(&env, &AtomicBool::new(false))
             .iter()
@@ -240,7 +358,14 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let h = t.path();
-        for f in [".cache/pip/a", ".cache/unknown/a", ".config/old/a", ".local/share/old/a", ".var/app/org.example.Gone/a", ".var/app/org.example.Here/a"] {
+        for f in [
+            ".cache/pip/a",
+            ".cache/unknown/a",
+            ".config/old/a",
+            ".local/share/old/a",
+            ".var/app/org.example.Gone/a",
+            ".var/app/org.example.Here/a",
+        ] {
             put(h, f, 0);
         }
         put(h, "Downloads/old.part", 8);
@@ -250,23 +375,45 @@ mod tests {
         symlink(other.path(), h.join(".cache/thumbnails")).unwrap();
         assert_eq!(
             found(h, Platform::Linux, &["org.example.Here"]),
-            [".cache/pip", ".var/app/org.example.Gone", "Downloads/old.part"]
+            [
+                ".cache/pip",
+                ".var/app/org.example.Gone",
+                "Downloads/old.part"
+            ]
         );
-        assert_eq!(found(h, Platform::Linux, &[]), [".cache/pip", "Downloads/old.part"]);
+        assert_eq!(
+            found(h, Platform::Linux, &[]),
+            [".cache/pip", "Downloads/old.part"]
+        );
     }
 
     #[test]
     fn android() {
         let t = tempfile::tempdir().unwrap();
         let h = t.path();
-        for f in ["DCIM/.thumbnails/a", "DCIM/p.jpg", "Android/media/com.gone/a", "Android/media/com.here/a", "Android/obb/com.gone/a", "Android/media/Photos/a"] {
+        for f in [
+            "DCIM/.thumbnails/a",
+            "DCIM/p.jpg",
+            "Android/media/com.gone/a",
+            "Android/media/com.here/a",
+            "Android/obb/com.gone/a",
+            "Android/media/Photos/a",
+        ] {
             put(h, f, 0);
         }
         put(h, "Download/x.crdownload", 10);
         assert_eq!(
             found(h, Platform::Android, &["com.here"]),
-            ["Android/media/com.gone", "Android/obb/com.gone", "DCIM/.thumbnails", "Download/x.crdownload"]
+            [
+                "Android/media/com.gone",
+                "Android/obb/com.gone",
+                "DCIM/.thumbnails",
+                "Download/x.crdownload"
+            ]
         );
-        assert_eq!(found(h, Platform::Android, &[]), ["DCIM/.thumbnails", "Download/x.crdownload"]);
+        assert_eq!(
+            found(h, Platform::Android, &[]),
+            ["DCIM/.thumbnails", "Download/x.crdownload"]
+        );
     }
 }

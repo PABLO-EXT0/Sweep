@@ -21,12 +21,17 @@ impl Kind {
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         match ext.as_str() {
-            "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "3gp" | "ts" | "wmv" | "flv" => Kind::Video,
-            "jpg" | "jpeg" | "png" | "webp" | "gif" | "heic" | "heif" | "avif" | "bmp" | "dng" | "raw" => Kind::Photo,
+            "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "3gp" | "ts" | "wmv" | "flv" => {
+                Kind::Video
+            }
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "heic" | "heif" | "avif" | "bmp" | "dng"
+            | "raw" => Kind::Photo,
             "mp3" | "m4a" | "flac" | "wav" | "ogg" | "opus" | "aac" => Kind::Audio,
-            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "txt" | "md" | "epub" => Kind::Document,
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "txt"
+            | "md" | "epub" => Kind::Document,
             "zip" | "tar" | "gz" | "xz" | "zst" | "bz2" | "7z" | "rar" => Kind::Archive,
-            "apk" | "apks" | "xapk" | "deb" | "rpm" | "appimage" | "exe" | "msi" | "iso" | "img" => Kind::Installer,
+            "apk" | "apks" | "xapk" | "deb" | "rpm" | "appimage" | "exe" | "msi" | "iso"
+            | "img" => Kind::Installer,
             _ => Kind::Other,
         }
     }

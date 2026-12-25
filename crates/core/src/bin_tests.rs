@@ -18,8 +18,18 @@ fn fx() -> Fx {
     let root = base.join("root");
     let store = root.join(".sweep-bin");
     fs::create_dir_all(&root).unwrap();
-    let bin = Bin::open(vec![Store { root: root.clone(), dir: store.clone() }]).unwrap();
-    Fx { _tmp: tmp, base, root, store, bin }
+    let bin = Bin::open(vec![Store {
+        root: root.clone(),
+        dir: store.clone(),
+    }])
+    .unwrap();
+    Fx {
+        _tmp: tmp,
+        base,
+        root,
+        store,
+        bin,
+    }
 }
 
 fn put(path: &Path, body: &str) -> Target {
@@ -30,7 +40,11 @@ fn put(path: &Path, body: &str) -> Target {
 
 fn target(path: &Path) -> Target {
     let m = fs::symlink_metadata(path).unwrap();
-    Target { path: path.into(), size: m.len(), modified: m.mtime() }
+    Target {
+        path: path.into(),
+        size: m.len(),
+        modified: m.mtime(),
+    }
 }
 
 fn read(path: &Path) -> String {
@@ -42,24 +56,46 @@ fn exists(path: &Path) -> bool {
 }
 
 fn entries(dir: &Path) -> usize {
-    fs::read_dir(dir).unwrap().flatten().filter(|e| e.file_type().unwrap().is_dir()).count()
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_type().unwrap().is_dir())
+        .count()
 }
 
 fn held(f: &Fx, item: &Item) -> PathBuf {
-    f.store.join(&item.id).join("data").join(item.original.file_name().unwrap())
+    f.store
+        .join(&item.id)
+        .join("data")
+        .join(item.original.file_name().unwrap())
 }
 
 fn tamper(f: &Fx, item: &Item, change: impl FnOnce(&mut Item)) {
     let mut i = item.clone();
     change(&mut i);
-    fs::write(f.store.join(&item.id).join("item.json"), serde_json::to_vec(&i).unwrap()).unwrap();
+    fs::write(
+        f.store.join(&item.id).join("item.json"),
+        serde_json::to_vec(&i).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]
 fn odd_names_round_trip() {
     let f = fx();
     let long = "é".repeat(127);
-    let names = ["a b.txt", "ünï 漢字 🎉.jpg", "-rf", "*?[x]", "new\nline", ".hidden", "a.tar.gz", "back\\slash", "...", long.as_str()];
+    let names = [
+        "a b.txt",
+        "ünï 漢字 🎉.jpg",
+        "-rf",
+        "*?[x]",
+        "new\nline",
+        ".hidden",
+        "a.tar.gz",
+        "back\\slash",
+        "...",
+        long.as_str(),
+    ];
     for n in names {
         let p = f.root.join(n);
         let item = f.bin.add(&put(&p, n)).unwrap();
@@ -116,14 +152,21 @@ fn restore_folder_beside_empty_folder() {
     put(&d.join("a"), "1");
     let item = f.bin.add(&target(&d)).unwrap();
     fs::create_dir(&d).unwrap();
-    assert_eq!(f.bin.restore(&item.id).unwrap(), f.root.join("d.v1 (restored)"));
+    assert_eq!(
+        f.bin.restore(&item.id).unwrap(),
+        f.root.join("d.v1 (restored)")
+    );
     assert!(exists(&d));
 }
 
 #[test]
 fn long_names_can_come_back_beside_a_new_file() {
     let f = fx();
-    for name in [format!("{}.jpg", "x".repeat(251)), "漢".repeat(85), format!("a.{}", "e".repeat(253))] {
+    for name in [
+        format!("{}.jpg", "x".repeat(251)),
+        "漢".repeat(85),
+        format!("a.{}", "e".repeat(253)),
+    ] {
         let p = f.root.join(&name);
         let item = f.bin.add(&put(&p, "old")).unwrap();
         put(&p, "new");
@@ -138,15 +181,39 @@ fn changed_or_missing_is_refused() {
     let f = fx();
     let p = f.root.join("a");
     let t = put(&p, "abc");
-    for bad in [Target { size: 4, ..t.clone() }, Target { modified: t.modified - 1, ..t.clone() }] {
+    for bad in [
+        Target {
+            size: 4,
+            ..t.clone()
+        },
+        Target {
+            modified: t.modified - 1,
+            ..t.clone()
+        },
+    ] {
         assert!(matches!(f.bin.add(&bad), Err(Error::Changed)));
     }
-    assert!(matches!(f.bin.add(&Target { path: f.root.join("no"), ..t.clone() }), Err(Error::Gone)));
-    assert!(matches!(f.bin.add(&Target { path: f.root.join("no/no"), ..t.clone() }), Err(Error::Gone)));
+    assert!(matches!(
+        f.bin.add(&Target {
+            path: f.root.join("no"),
+            ..t.clone()
+        }),
+        Err(Error::Gone)
+    ));
+    assert!(matches!(
+        f.bin.add(&Target {
+            path: f.root.join("no/no"),
+            ..t.clone()
+        }),
+        Err(Error::Gone)
+    ));
     let d = f.root.join("d");
     fs::create_dir(&d).unwrap();
     let dt = target(&d);
-    assert!(matches!(f.bin.add(&Target { modified: 1, ..dt }), Err(Error::Changed)));
+    assert!(matches!(
+        f.bin.add(&Target { modified: 1, ..dt }),
+        Err(Error::Changed)
+    ));
     assert_eq!(read(&p), "abc");
     assert_eq!(entries(&f.store), 0);
 }
@@ -157,10 +224,17 @@ fn links_are_refused() {
     let outside = f.base.join("outside");
     put(&outside.join("secret"), "s");
     fs::create_dir(f.root.join("sub")).unwrap();
-    for (to, name) in [(outside.join("secret"), "tofile"), (outside.clone(), "todir"), (f.root.join("gone"), "dangling")] {
+    for (to, name) in [
+        (outside.join("secret"), "tofile"),
+        (outside.clone(), "todir"),
+        (f.root.join("gone"), "dangling"),
+    ] {
         let l = f.root.join(name);
         symlink(to, &l).unwrap();
-        assert!(matches!(f.bin.add(&target(&l)), Err(Error::Protected)), "{name}");
+        assert!(
+            matches!(f.bin.add(&target(&l)), Err(Error::Protected)),
+            "{name}"
+        );
         let mut slash = target(&l);
         slash.path = format!("{}/", l.display()).into();
         assert!(f.bin.add(&slash).is_err());
@@ -175,16 +249,43 @@ fn links_are_refused() {
 #[test]
 fn protected_places() {
     let f = fx();
-    for d in ["Downloads", "DCIM", "dcim2/..x", ".ssh", ".local/share/keyrings", ".sweep-bin/x"] {
+    for d in [
+        "Downloads",
+        "DCIM",
+        "dcim2/..x",
+        ".ssh",
+        ".local/share/keyrings",
+        ".sweep-bin/x",
+    ] {
         fs::create_dir_all(f.root.join(d)).unwrap();
     }
     put(&f.root.join(".ssh/id"), "k");
     put(&f.root.join(".gnupg/k"), "k");
     let refused = |p: PathBuf| {
-        let t = if exists(&p) { target(&p) } else { Target { path: p.clone(), size: 0, modified: 0 } };
+        let t = if exists(&p) {
+            target(&p)
+        } else {
+            Target {
+                path: p.clone(),
+                size: 0,
+                modified: 0,
+            }
+        };
         assert!(matches!(f.bin.add(&t), Err(Error::Protected)), "{p:?}");
     };
-    for p in ["Downloads", "DCIM", ".ssh", ".ssh/id", ".gnupg/k", ".local", ".local/share", ".local/share/keyrings", ".sweep-bin", ".sweep-bin/x", ".sweep-bin/reserve"] {
+    for p in [
+        "Downloads",
+        "DCIM",
+        ".ssh",
+        ".ssh/id",
+        ".gnupg/k",
+        ".local",
+        ".local/share",
+        ".local/share/keyrings",
+        ".sweep-bin",
+        ".sweep-bin/x",
+        ".sweep-bin/reserve",
+    ] {
         refused(f.root.join(p));
     }
     refused(f.root.clone());
@@ -206,7 +307,10 @@ fn other_letter_case_is_protected_too() {
     for d in ["downloads", "Dcim", ".SSH", ".SWEEP-BIN"] {
         let p = f.root.join(d);
         fs::create_dir(&p).unwrap();
-        assert!(matches!(f.bin.add(&target(&p)), Err(Error::Protected)), "{d}");
+        assert!(
+            matches!(f.bin.add(&target(&p)), Err(Error::Protected)),
+            "{d}"
+        );
     }
 }
 
@@ -216,12 +320,21 @@ fn nested_stores() {
     let inner = f.root.join("card/music");
     fs::create_dir_all(&inner).unwrap();
     let bin = Bin::open(vec![
-        Store { root: f.root.clone(), dir: f.store.clone() },
-        Store { root: inner.clone(), dir: inner.join(".bin") },
+        Store {
+            root: f.root.clone(),
+            dir: f.store.clone(),
+        },
+        Store {
+            root: inner.clone(),
+            dir: inner.join(".bin"),
+        },
     ])
     .unwrap();
     for p in [f.root.join("card"), inner.clone(), inner.join(".bin")] {
-        assert!(matches!(bin.add(&target(&p)), Err(Error::Protected)), "{p:?}");
+        assert!(
+            matches!(bin.add(&target(&p)), Err(Error::Protected)),
+            "{p:?}"
+        );
     }
     let p = inner.join("s.mp3");
     let item = bin.add(&put(&p, "la")).unwrap();
@@ -234,7 +347,14 @@ fn tampered_original_cannot_leave_the_root() {
     let f = fx();
     let p = f.root.join("a");
     let item = f.bin.add(&put(&p, "x")).unwrap();
-    for bad in [f.base.join("a"), f.root.join("../a"), f.root.clone(), "a".into(), f.store.join("a"), f.root.join(".ssh/a")] {
+    for bad in [
+        f.base.join("a"),
+        f.root.join("../a"),
+        f.root.clone(),
+        "a".into(),
+        f.store.join("a"),
+        f.root.join(".ssh/a"),
+    ] {
         let name = bad.file_name().map(|n| n.to_owned());
         tamper(&f, &item, |i| i.original = bad.clone());
         // Give the content the name the record now claims.
@@ -281,11 +401,18 @@ fn tampered_ids_and_linked_entries_are_ignored() {
     fake.id = "fake".into();
     fake.expires = 0;
     fake.binned = 0;
-    fs::write(f.base.join("victim/item.json"), serde_json::to_vec(&fake).unwrap()).unwrap();
+    fs::write(
+        f.base.join("victim/item.json"),
+        serde_json::to_vec(&fake).unwrap(),
+    )
+    .unwrap();
     symlink(f.base.join("victim"), f.store.join("fake")).unwrap();
     // A real entry whose data folder is a link.
     fake.id = "fake2".into();
-    put(&f.store.join("fake2/item.json"), &serde_json::to_string(&fake).unwrap());
+    put(
+        &f.store.join("fake2/item.json"),
+        &serde_json::to_string(&fake).unwrap(),
+    );
     symlink(f.base.join("victim/data"), f.store.join("fake2/data")).unwrap();
     assert!(f.bin.list().is_empty());
     f.bin.purge_expired(i64::MAX).unwrap();
@@ -325,7 +452,10 @@ fn empty_and_purge_touch_only_their_items() {
     assert_eq!(f.bin.list(), vec![c.clone(), b.clone()]);
     assert!(!exists(&f.store.join(&a.id)));
     assert_eq!(f.bin.empty(&[b.id.clone(), b.id.clone()]).unwrap(), 2);
-    assert!(matches!(f.bin.empty(std::slice::from_ref(&b.id)), Err(Error::Gone)));
+    assert!(matches!(
+        f.bin.empty(std::slice::from_ref(&b.id)),
+        Err(Error::Gone)
+    ));
     assert_eq!(f.bin.list(), vec![c]);
     assert_eq!(read(&out), "k");
 }
@@ -353,7 +483,11 @@ fn cut_off_delete_is_finished_by_purge() {
 #[test]
 fn two_instances() {
     let f = fx();
-    let other = Bin::open(vec![Store { root: f.root.clone(), dir: f.store.clone() }]).unwrap();
+    let other = Bin::open(vec![Store {
+        root: f.root.clone(),
+        dir: f.store.clone(),
+    }])
+    .unwrap();
     let a = f.bin.add(&put(&f.root.join("a"), "a")).unwrap();
     let b = other.add(&put(&f.root.join("b"), "b")).unwrap();
     assert_ne!(a.id, b.id);
@@ -373,7 +507,11 @@ fn restore_racing_empty_never_loses_half() {
             put(&d.join(i.to_string()), "x");
         }
         let item = f.bin.add(&target(&d)).unwrap();
-        let other = Bin::open(vec![Store { root: f.root.clone(), dir: f.store.clone() }]).unwrap();
+        let other = Bin::open(vec![Store {
+            root: f.root.clone(),
+            dir: f.store.clone(),
+        }])
+        .unwrap();
         let restored = std::thread::scope(|s| {
             let r = s.spawn(|| other.restore(&item.id).is_ok());
             let _ = f.bin.empty(std::slice::from_ref(&item.id));
@@ -411,7 +549,10 @@ fn fallback_rename_never_overwrites() {
     let (a, b) = (f.root.join("a"), f.root.join("b"));
     put(&a, "a");
     put(&b, "b");
-    assert_eq!(rename_claimed(&a, &b).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        rename_claimed(&a, &b).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
     assert_eq!((read(&a), read(&b)), ("a".into(), "b".into()));
     rename_claimed(&a, &f.root.join("c")).unwrap();
     assert_eq!(read(&f.root.join("c")), "a");
@@ -443,7 +584,16 @@ fn duplicates() {
     symlink(&f.root, f.root.join("alias")).unwrap();
     let mut spelled = keep.clone();
     spelled.path = f.root.join("alias/keep");
-    let remove = [keep.clone(), spelled, hard, target(&dir), target(&f.root.join("sym")), differs.clone(), copy.clone(), copy.clone()];
+    let remove = [
+        keep.clone(),
+        spelled,
+        hard,
+        target(&dir),
+        target(&f.root.join("sym")),
+        differs.clone(),
+        copy.clone(),
+        copy.clone(),
+    ];
     let out = f.bin.add_duplicates(&keep, &remove).unwrap();
     let ok: Vec<bool> = out.iter().map(|(_, r)| r.is_ok()).collect();
     assert_eq!(ok, [false, false, false, false, false, false, true, false]);
@@ -458,17 +608,29 @@ fn duplicates_need_a_keeper_that_stays() {
     let a = put(&f.root.join("a"), "same");
     let b = put(&f.root.join("b"), "same");
     // Changed, missing, a link, or a copy that is itself in the bin.
-    let stale = Target { size: 9, ..a.clone() };
-    let missing = Target { path: f.root.join("no"), ..a.clone() };
+    let stale = Target {
+        size: 9,
+        ..a.clone()
+    };
+    let missing = Target {
+        path: f.root.join("no"),
+        ..a.clone()
+    };
     symlink(&a.path, f.root.join("s")).unwrap();
     let item = f.bin.add(&put(&f.root.join("c"), "same")).unwrap();
     let binned = target(&held(&f, &item));
     for keep in [stale, missing, target(&f.root.join("s")), binned] {
-        assert!(matches!(f.bin.add_duplicates(&keep, std::slice::from_ref(&b)), Err(Error::NoKeeper)));
+        assert!(matches!(
+            f.bin.add_duplicates(&keep, std::slice::from_ref(&b)),
+            Err(Error::NoKeeper)
+        ));
     }
     // A keeper inside a folder being removed: the folder is not taken.
     let inside = put(&f.root.join("dir/k"), "same");
-    let out = f.bin.add_duplicates(&inside, &[target(&f.root.join("dir"))]).unwrap();
+    let out = f
+        .bin
+        .add_duplicates(&inside, &[target(&f.root.join("dir"))])
+        .unwrap();
     assert!(out[0].1.is_err());
     assert_eq!(read(&b.path), "same");
 }
@@ -486,25 +648,41 @@ fn mounted_and_full_drives() {
     }
     let mount = |at: &Path| {
         fs::create_dir_all(at).unwrap();
-        assert!(Command::new("mount").args(["-t", "tmpfs", "-o", "size=1m", "tmpfs"]).arg(at).status().unwrap().success());
+        assert!(Command::new("mount")
+            .args(["-t", "tmpfs", "-o", "size=1m", "tmpfs"])
+            .arg(at)
+            .status()
+            .unwrap()
+            .success());
         Mounted(at.into())
     };
     // A drive inside a folder, and a file on another drive.
     let f = fx();
     let _m = mount(&f.root.join("d/my drive"));
     let t = put(&f.root.join("d/my drive/a"), "x");
-    assert!(matches!(f.bin.add(&target(&f.root.join("d"))), Err(Error::OtherDrive)));
+    assert!(matches!(
+        f.bin.add(&target(&f.root.join("d"))),
+        Err(Error::OtherDrive)
+    ));
     assert!(matches!(f.bin.add(&t), Err(Error::OtherDrive)));
 
     // A completely full drive: the reserve makes room for the record.
     let f = fx();
     let drive = f.base.join("full");
     let _m2 = mount(&drive);
-    let bin = Bin::open(vec![Store { root: drive.clone(), dir: drive.join(".bin") }]).unwrap();
+    let bin = Bin::open(vec![Store {
+        root: drive.clone(),
+        dir: drive.join(".bin"),
+    }])
+    .unwrap();
     let a = put(&drive.join("a"), "aaaa");
     let b = put(&drive.join("b"), "bbbb");
     let fill = || {
-        let mut file = fs::OpenOptions::new().create(true).append(true).open(drive.join("fill")).unwrap();
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(drive.join("fill"))
+            .unwrap();
         while file.write_all(&[0; 1024]).is_ok() {}
     };
     fill();
