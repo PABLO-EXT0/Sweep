@@ -41,3 +41,5 @@ footer{position:sticky;bottom:0;display:grid;gap:8px;padding:12px 0 16px;backgro
 @media(min-width:760px){#b-set{left:288px;right:auto;top:24px}}
 @media(min-width:760px) and (max-width:1050px){#b-set{left:238px}}
 .strip button{padding:0;border-radius:12px;overflow:hidden;aspect-ratio:1;opacity:.55}.strip button.keep{opacity:1}.strip .pic{width:100%;height:100%}.strip.one{grid-template-columns:1fr}.strip.one span{aspect-ratio:16/10}#panel p.path{font-size:13px;overflow-wrap:anywhere}
+/* a touch screen: no side bars or edge stretch, so it behaves like an app */
+@media(pointer:coarse){*{scrollbar-width:none!important;overscroll-behavior:none!important;-webkit-touch-callout:none}::-webkit-scrollbar{display:none}}
