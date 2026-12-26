@@ -1,16 +1,16 @@
 {
-  "version": "0.1.1",
-  "notes": "- fix: Sweep closed on opening on Android (#2) (9512bb0)\n- Merge pull request #1 from PABLO-EXT0/claude/project-thread-trpzmc (4261a81)\n- fix: no update yet is not an error, and the window takes the look's background (189f56e)\n- Merge remote-tracking branch 'origin/claude/project-thread-trpzmc' into claude/project-thread-4mvvd3 (77f6e87)\n- fix: no size on the bin button while nothing is picked (e8a8369)\n- feat: low-space notification on Android, video thumbnails, NVIDIA webview workaround (7c25d52)\n- feat: join the Skyline interface to the app's commands, with the temporary icon (c4b2151)\n- fix: keep chosen photos across new lists, and protect removed or archived apps' media (fc0282f)\n- chore: drop the second release workflow in favour of the backend's (90bee36)\n- feat: placeholder interface and the command reference (5a80038)",
-  "pub_date": "2026-12-25T23:56:46Z",
+  "version": "0.1.2",
+  "notes": "- Merge pull request #3 from PABLO-EXT0/claude/project-thread-qdtipt (df36765)\n- fix(android): fit the screen between the phone's bars, and use Sweep's own notification icon (a7d78af)\n- fix: Sweep closed on opening on Android (#2) (9512bb0)\n- Merge pull request #1 from PABLO-EXT0/claude/project-thread-trpzmc (4261a81)\n- fix: no update yet is not an error, and the window takes the look's background (189f56e)\n- Merge remote-tracking branch 'origin/claude/project-thread-trpzmc' into claude/project-thread-4mvvd3 (77f6e87)\n- fix: no size on the bin button while nothing is picked (e8a8369)\n- feat: low-space notification on Android, video thumbnails, NVIDIA webview workaround (7c25d52)\n- feat: join the Skyline interface to the app's commands, with the temporary icon (c4b2151)\n- fix: keep chosen photos across new lists, and protect removed or archived apps' media (fc0282f)",
+  "pub_date": "2026-12-26T00:43:52Z",
   "platforms": {
     "linux-x86_64": {
-      "url": "https://github.com/PABLO-EXT0/Sweep/releases/download/sweep-v0.1.1/Sweep_0.1.1_amd64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYmhjVFBWRTlXTjB6WGxFbmhCUzEyRHdkaFQxUGk3YWppUVdJNXQ0anJ5ZGR5OEIwOWR4Y3NLYWVyc2x1aWVpTnh2WjByUzBiS2FpS2lTLytLQ2pFdm02RE8zQVFJNHd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjQzMDA1CWZpbGU6U3dlZXBfMC4xLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuMQp0OVNwekJjTmJnRlMrSjNVcFlHZHVmSjFhbWtVR3ZWdzU1T1hnRVpmTWdnWWFOenZGeGs3anlzZENTN0ttcmlTcGhTRElGNDdDTFVKZGtGZEpiV2VBdz09Cg=="
+      "url": "https://github.com/PABLO-EXT0/Sweep/releases/download/sweep-v0.1.2/Sweep_0.1.2_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYmhjVFBWRTlXTngyTzl6MWt4MmNKTHBVZ0FORXRPajlTOXpYaXg4TWlCdXdNZEh1OVR3YUs0cEJVejJsaDcwek9oL1FwZkJhZEtPMGU0cnRXREQwN0lFVXJrTEVpWGdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjQ1ODMxCWZpbGU6U3dlZXBfMC4xLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuMgpVcC84K3dVU0dwNC91U3pzM2xldnljYXNDUGZvYWtwZi94b0YyeG0xZFVMaTYzRENpSk4wU1ZRdm12ZEs4dzVUSE83THdZTUhQK1ZKbGd4REg3NFhDZz09Cg=="
     },
     "android-aarch64": {
-      "url": "https://github.com/PABLO-EXT0/Sweep/releases/download/sweep-v0.1.1/Sweep-0.1.1-android-arm64.apk",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYmhjVFBWRTlXTjJWeXdKdmFnZS9wR0poNllCOVl2dkU3NzBxSi83VGt0eDY2aFY0VncybGtIOFJ2RnRVU0lJVU5oZzlTbFpXNlJadFc2KzFOZ2FqRHVuVTJ5NW1RQVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjQzMDA2CWZpbGU6U3dlZXAtMC4xLjEtYW5kcm9pZC1hcm02NC5hcGsJdmVyc2lvbjowLjEuMQpyL01oYkoybXg5Y3gxL1lWcHZ2UkxaL2VMYmhBeGM1Q2VLZnFja2JkZlFyRHJVZTVKVnBYNmdKelFUU0owM0phTjdSTjlXVXJmVHgrclV1bFBwY21Bdz09Cg==",
-      "sha256": "c41fc8e0e176d5de9689365f4aa1a0c66ce62319de06b82d7fccc73abe8ace7d"
+      "url": "https://github.com/PABLO-EXT0/Sweep/releases/download/sweep-v0.1.2/Sweep-0.1.2-android-arm64.apk",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYmhjVFBWRTlXTjM5SXRUOFpSSy9tdWxWbU5CeXVuRm85MUtINjRqQTUvWjB5UXZJTFNKME52RDNsMGZsRXh4UG1WSGJaZEpDOWZjRnlZU0lFSmJNdE5WRWpqWklmc0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjQ1ODMxCWZpbGU6U3dlZXAtMC4xLjItYW5kcm9pZC1hcm02NC5hcGsJdmVyc2lvbjowLjEuMgpFSExaZzB3d0xtRkMrMEd1Z1MwM3JIczFHUkt5cEt3d1VpUEZFVERpeE9ZMnRpZmdpT2hITERIbFVaNHdDai92S1JRNjdqV3lLcHhETXE0NGJvV0dCZz09Cg==",
+      "sha256": "72b9d2e516b55b26d2c128d73025ed28fb0afa1e3a1f5aad756722cfc10d3874"
     }
   }
 }
