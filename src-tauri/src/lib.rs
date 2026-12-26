@@ -59,6 +59,8 @@ pub fn run() {
             commands::scan_start,
             commands::scan_cancel,
             commands::state,
+            commands::apps_request,
+            commands::apps_refresh,
             commands::bin_findings,
             commands::choose_keepers,
             commands::bin_list,

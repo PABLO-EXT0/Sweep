@@ -100,6 +100,7 @@ pub async fn scan_start(app: AppHandle) -> Result<(), String> {
 
 fn scan(app: &AppHandle, session: &Session) {
     let installed = platform::installed(app);
+    session.set_apps(platform::app_sizes(app));
     let result = catch_unwind(AssertUnwindSafe(|| {
         session.scan(installed, &mut |event| {
             let _ = match event {
@@ -157,6 +158,22 @@ pub fn scan_cancel(holder: State<'_, Holder>) {
 #[tauri::command]
 pub async fn state(app: AppHandle) -> Result<View, String> {
     with(app, |_, s| Ok(s.view())).await
+}
+
+/// Opens Android's usage access page; `apps_refresh` reads the answer.
+#[tauri::command]
+pub async fn apps_request(app: AppHandle) -> Result<(), String> {
+    blocking(move || platform::request_usage_access(&app)).await
+}
+
+/// Measures the apps again, without another scan.
+#[tauri::command]
+pub async fn apps_refresh(app: AppHandle) -> Result<View, String> {
+    with(app, |app, s| {
+        s.set_apps(platform::app_sizes(app));
+        Ok(s.view())
+    })
+    .await
 }
 
 #[tauri::command]

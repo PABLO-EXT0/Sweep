@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use sweep_core::leftovers::Platform;
-use sweep_core::session::Config;
+use sweep_core::session::{AppSize, Config};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_device::DeviceExt;
 
@@ -48,6 +48,24 @@ pub fn request_access(app: &AppHandle) -> Result<(), String> {
 /// Empty if Android does not say, and then nothing is called a removed app's.
 pub fn installed(app: &AppHandle) -> Vec<String> {
     app.device().installed_apps().unwrap_or_default()
+}
+
+/// `None` without "usage access", or if Android does not say.
+pub fn app_sizes(app: &AppHandle) -> Option<Vec<AppSize>> {
+    let apps = app.device().app_sizes().ok()??;
+    Some(
+        apps.into_iter()
+            .map(|a| AppSize {
+                name: a.name,
+                package: a.package,
+                bytes: a.bytes,
+            })
+            .collect(),
+    )
+}
+
+pub fn request_usage_access(app: &AppHandle) -> Result<(), String> {
+    app.device().request_usage_access()
 }
 
 pub fn send_videos(app: &AppHandle, paths: &[PathBuf]) -> Result<Sent, String> {

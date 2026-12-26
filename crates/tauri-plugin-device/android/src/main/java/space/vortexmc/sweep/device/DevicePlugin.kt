@@ -8,6 +8,10 @@ import android.view.View
 import android.graphics.Color
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
+import android.app.usage.StorageStatsManager
+import android.os.Process
+import android.os.storage.StorageManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -117,6 +121,73 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
                 .getInstalledPackages(android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES)
                 .forEach { apps.put(it.packageName) }
             JSObject().put("apps", apps)
+        }
+    }
+
+    // Without "usage access" Android only tells an app its own size.
+    private fun usageAllowed(): Boolean {
+        val ops = activity.getSystemService(AppOpsManager::class.java)
+        val mode = ops.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName
+        )
+        return mode == AppOpsManager.MODE_ALLOWED || (mode == AppOpsManager.MODE_DEFAULT &&
+            activity.checkSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS) ==
+            PackageManager.PERMISSION_GRANTED)
+    }
+
+    /** The size of each app with its data; no `apps` without usage access. */
+    @Command
+    fun appSizes(invoke: Invoke) {
+        background(invoke) {
+            val result = JSObject()
+            if (usageAllowed()) result.put("apps", measureApps())
+            result
+        }
+    }
+
+    private fun measureApps(): JSArray {
+        val stats = activity.getSystemService(StorageStatsManager::class.java)
+        val packages = activity.packageManager
+        val apps = JSArray()
+        val counted = HashSet<Int>()
+        @Suppress("DEPRECATION") // the typed form needs Android 13
+        val installed = packages.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        for (info in installed) {
+            // Lower ids are the system itself; packages sharing an id are measured together.
+            if (info.uid % 100_000 < Process.FIRST_APPLICATION_UID || !counted.add(info.uid)) continue
+            try {
+                // Not queryStatsForUser: that one counts photos and videos too.
+                val size = stats.queryStatsForUid(StorageManager.UUID_DEFAULT, info.uid)
+                apps.put(
+                    JSObject()
+                        .put("name", packages.getApplicationLabel(info).toString())
+                        .put("package", info.packageName)
+                        .put("bytes", size.appBytes + size.dataBytes)
+                )
+            } catch (e: Exception) {
+                // Gone since it was listed.
+            }
+        }
+        return apps
+    }
+
+    /** Opens Android's usage access page. The answer comes from `appSizes` later. */
+    @Command
+    fun requestUsageAccess(invoke: Invoke) {
+        try {
+            try {
+                activity.startActivity(
+                    Intent(
+                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                        Uri.parse("package:${activity.packageName}")
+                    )
+                )
+            } catch (e: ActivityNotFoundException) {
+                activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: e.toString())
         }
     }
 

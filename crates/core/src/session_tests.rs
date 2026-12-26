@@ -283,3 +283,30 @@ fn a_rescan_keeps_the_chosen_photo() {
     assert_eq!(s.bin(&[set.id]).added.len(), 1);
     assert!(Path::new(&set.set[1].path).exists());
 }
+
+#[test]
+fn app_sizes_count_under_apps_not_as_the_system() {
+    let (_t, _root, s) = scanned();
+    let apps_area = |v: &View| {
+        v.areas
+            .iter()
+            .find(|a| a.area == Area::Apps)
+            .map_or(0, |a| a.bytes)
+    };
+    let before = s.view();
+    assert!(before.apps.is_empty() && !before.apps_hidden);
+    let app = |name: &str, bytes| AppSize {
+        name: name.into(),
+        package: format!("made.up.{name}"),
+        bytes,
+    };
+    s.set_apps(Some(vec![
+        app("small", 10),
+        app("none", 0),
+        app("big", 4000),
+    ]));
+    let view = s.view();
+    let names: Vec<&str> = view.apps.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["big", "small"]);
+    assert_eq!(apps_area(&view), apps_area(&before) + 4010);
+}

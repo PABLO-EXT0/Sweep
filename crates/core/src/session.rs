@@ -128,6 +128,14 @@ pub struct AreaSize {
     pub bytes: u64,
 }
 
+/// What one installed app takes up: the app, its private data and its cache.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppSize {
+    pub name: String,
+    pub package: String,
+    pub bytes: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct NewItem {
     pub name: String,
@@ -159,6 +167,10 @@ pub struct View {
     pub scanned_at: Option<i64>,
     pub disk: Disk,
     pub areas: Vec<AreaSize>,
+    /// Installed apps, biggest first. Their sizes are part of the `Apps` area.
+    pub apps: Vec<AppSize>,
+    /// Android has not said how big the apps are, so they are in `unscanned`.
+    pub apps_hidden: bool,
     /// Used space that is in no area and not in the bin: the system and the like.
     pub unscanned: u64,
     pub bin_bytes: u64,
@@ -293,6 +305,8 @@ pub struct Session {
     state: Mutex<State>,
     scanning: AtomicBool,
     cancel: AtomicBool,
+    /// Kept apart from the scan, which cannot see apps' private files.
+    apps: Mutex<Option<Vec<AppSize>>>,
 }
 
 impl Session {
@@ -324,6 +338,7 @@ impl Session {
             state: Mutex::default(),
             scanning: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            apps: Mutex::default(),
         })
     }
 
@@ -335,6 +350,22 @@ impl Session {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    /// The installed apps' sizes, or `None` if the system does not tell.
+    pub fn set_apps(&self, mut apps: Option<Vec<AppSize>>) {
+        if let Some(apps) = &mut apps {
+            apps.retain(|a| a.bytes > 0);
+            apps.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+        }
+        *self.apps.lock().unwrap_or_else(PoisonError::into_inner) = apps;
+    }
+
+    fn apps(&self) -> Option<Vec<AppSize>> {
+        self.apps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn view(&self) -> View {
         let state = self.lock();
         self.view_of(&state)
@@ -343,10 +374,17 @@ impl Session {
     fn view_of(&self, state: &State) -> View {
         let disk = disk(&self.config.root);
         let bin_bytes = self.bin.list().iter().map(|i| i.size).sum();
-        let areas: Vec<AreaSize> = state
-            .areas
-            .iter()
-            .map(|(&area, &bytes)| AreaSize { area, bytes })
+        let apps = self.apps();
+        let apps_hidden = apps.is_none() && self.config.platform == Platform::Android;
+        let apps = apps.unwrap_or_default();
+        let mut sizes = state.areas.clone();
+        let installed: u64 = apps.iter().map(|a| a.bytes).sum();
+        if installed > 0 {
+            *sizes.entry(Area::Apps).or_insert(0) += installed;
+        }
+        let areas: Vec<AreaSize> = sizes
+            .into_iter()
+            .map(|(area, bytes)| AreaSize { area, bytes })
             .collect();
         let listed: u64 = areas.iter().map(|a| a.bytes).sum();
         View {
@@ -359,6 +397,8 @@ impl Session {
                 0
             },
             areas,
+            apps,
+            apps_hidden,
             bin_bytes,
             findings: state.records.iter().map(|r| r.finding.clone()).collect(),
             week: state.week.clone().unwrap_or(Week::NotYet),
@@ -409,9 +449,14 @@ impl Session {
             }
         };
 
+        let mut skip = self.bin.dirs();
+        // Android keeps these closed, and the apps' sizes already cover them.
+        if cfg.platform == Platform::Android && self.apps().is_some() {
+            skip.extend(["Android/data", "Android/obb"].map(|d| cfg.root.join(d)));
+        }
         let opts = ScanOptions {
             roots: vec![cfg.root.clone()],
-            skip: self.bin.dirs(),
+            skip,
         };
         let scan = scan::scan(&opts, cancel, &mut |p| {
             let e = Event::Progress {

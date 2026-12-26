@@ -26,6 +26,8 @@ Actions take only ids that the app handed out, never paths.
   "scannedAt": 1798230000,      // null: no complete scan, so the numbers are partial or missing
   "disk": { "capacity": 0, "used": 0, "free": 0, "low": false },  // used + free = capacity
   "areas": [ { "area": "Videos", "bytes": 0 } ],
+  "apps": [ { "name": "Chats", "package": "com.chat", "bytes": 0 } ],    // Android, biggest first; already in the Apps area
+  "appsHidden": false,          // Android without "usage access": apps are inside `unscanned`
   "unscanned": 0,               // used space in no area and not in the bin (system etc.); 0 until scannedAt
   "binBytes": 0,                // still counts as used until emptied
   "findings": [ /* Finding, biggest first */ ],
@@ -81,6 +83,8 @@ always stays) or one out-of-focus photo (`set` empty; binning takes that photo).
 | `scan_start` | | nothing, at once; events follow. Does nothing during a scan |
 | `scan_cancel` | | nothing; `scan-cancelled` follows |
 | `state` | | View |
+| `apps_request` | | nothing. Opens Android's "Usage access" page |
+| `apps_refresh` | | View with the apps measured again, without a scan |
 | `bin_findings` | `{ ids: [findingId] }` | `{ "added": [BinEntry], "failed": [Failure] }` (`Failure.id` is a finding id) |
 | `choose_keepers` | `{ id, keep: [index] }` | the changed Finding. `keep` must not be empty |
 | `bin_list` | | `[BinEntry]`, newest first |
