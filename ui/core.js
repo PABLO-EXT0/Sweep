@@ -15,7 +15,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const core = (() => {
   const L = {}, on = (k, f) => (L[k] ||= []).push(f), say = (k, v) => { (L[k] || []).forEach(f => f(v)); (L.any || []).forEach(f => f()); };
   const sum = (a, f = x => x.gb) => a.reduce((t, x) => t + f(x), 0);
-  const S = { cap: 0, free: 0, low: false, partial: false, unreadable: 0, areas: {}, week: null, items: [] };
+  const S = { cap: 0, free: 0, low: false, partial: false, unreadable: 0, areas: {}, apps: [], appsHidden: false, week: null, items: [] };
   const byId = new Map(), from = new Map(), bin = []; // from: bin entry id -> the finding it came from
   let api = null, ready = false, scanning = false;
 
@@ -25,7 +25,8 @@ const core = (() => {
     if (fresh) { S.items.length = 0; byId.clear(); }
     S.cap = view.disk.capacity / GB; S.free = view.disk.free / GB; S.low = view.disk.low; S.week = view.week; S.partial = view.scannedAt === null; S.unreadable = view.unreadable;
     S.areas = Object.fromEntries(view.areas.map(a => [a.area, a.bytes / GB]));
-    if (view.unscanned) S.areas.System = view.unscanned / GB;
+    S.appsHidden = !!view.appsHidden; S.apps = (view.apps || []).map(a => [a.name, a.bytes / GB]);
+    if (view.unscanned) S.areas[S.appsHidden ? 'Apps and system' : 'System'] = view.unscanned / GB; // never called System while apps are in it
     const listed = new Set();
     for (const f of view.findings) {
       let x = byId.get(f.id); if (!x) { x = { id: f.id }; byId.set(f.id, x); S.items.push(x); }
@@ -66,6 +67,11 @@ const core = (() => {
   }
   async function choose(x, keep) { Object.assign(x, finding(await api.invoke('choose_keepers', { id: x.id, keep }))); say('change'); }
   async function arrived(view) { scanning = false; apply(view, await api.invoke('bin_list'), true); say('reset'); }
+  async function measureApps() { // back from Android's usage access page
+    if (scanning) return;
+    const view = await api.invoke('apps_refresh');
+    if (!view.appsHidden) await arrived(view);
+  }
   async function scan() {
     if (scanning) return; scanning = true; say('progress', null);
     try { await api.invoke('scan_start'); } catch (e) { scanning = false; say('failed', String(e)); }
@@ -95,7 +101,7 @@ const core = (() => {
 
   return {
     S, bin, here, sum, on, say, start, scan, check,
-    ready: () => ready, scanning: () => scanning,
+    measureApps, ready: () => ready, scanning: () => scanning,
     free: () => S.free, binGb: () => sum(bin), area: a => S.areas[a] || 0,
     gain: xs => sum(xs, x => x.to ? Math.max(0, x.gb - x.to) : x.gb),
     could: () => sum(Object.keys(G), g => sum(here(g), x => x.to ? Math.max(0, x.gb - x.to) : x.gb)),

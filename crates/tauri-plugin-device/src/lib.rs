@@ -38,6 +38,18 @@ struct Apps {
     apps: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AppSize {
+    pub name: String,
+    pub package: String,
+    pub bytes: u64,
+}
+
+#[derive(Deserialize)]
+struct AppSizes {
+    apps: Option<Vec<AppSize>>,
+}
+
 #[derive(Deserialize)]
 struct Install {
     started: bool,
@@ -62,6 +74,17 @@ impl<R: Runtime> Device<R> {
 
     pub fn installed_apps(&self) -> Result<Vec<String>, String> {
         Ok(self.call::<Apps>("installedApps", json!({}))?.apps)
+    }
+
+    /// Each app's size, or `None` without "usage access".
+    pub fn app_sizes(&self) -> Result<Option<Vec<AppSize>>, String> {
+        Ok(self.call::<AppSizes>("appSizes", json!({}))?.apps)
+    }
+
+    /// Opens Android's usage access page.
+    pub fn request_usage_access(&self) -> Result<(), String> {
+        self.call::<Value>("requestUsageAccess", json!({}))
+            .map(drop)
     }
 
     pub fn send_videos(&self, paths: &[PathBuf]) -> Result<Sent, String> {

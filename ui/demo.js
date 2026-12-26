@@ -22,9 +22,11 @@ const items = DATA.items.map((x, i) => {
   return { sure: true, estimate: null, ...rest, id: 'f' + i, path, set, keep: set.length ? [0] : [], kept: keep ? [{ name: x.name, path: keep, bytes: x.bytes, thumb: false }] : set.slice(0, 1), thumb: x.group === 'big' || x.group === 'blur' };
 });
 const bin = [], gone = new Set();
+const APPS = [['Chats', 6.4], ['Maps', 3.1], ['Music', 2.2], ['Browser', 1.3]].map(([name, v]) => ({ name, package: `made.up.${name}`, bytes: v * G }));
+let usage = false;
 let used = Object.values(DATA.areas).reduce((a, b) => a + b, 0) * G, scanned = false, scanning = false, stopped = false, auto = true;
 const binned = id => bin.some(b => b.of.id === id);
-const view = () => ({ scanning, scannedAt: scanned ? Math.floor(Date.now() / 1000) : null, unscanned: 0, unreadable: 0, binBytes: bin.reduce((a, b) => a + b.of.bytes, 0),
+const view = () => ({ scanning, scannedAt: scanned ? Math.floor(Date.now() / 1000) : null, unscanned: 0, unreadable: 0, appsHidden: PHONE && Q.has('noapps') && !usage, apps: PHONE && (!Q.has('noapps') || usage) ? APPS : [], binBytes: bin.reduce((a, b) => a + b.of.bytes, 0),
   disk: { capacity: DATA.cap * G, used, free: DATA.cap * G - used, low: DATA.cap * G - used < DATA.cap * G * .1 },
   areas: Object.entries(DATA.areas).map(([area, v]) => ({ area, bytes: v * G - items.filter(x => x.area === area && (binned(x.id) || gone.has(x.id))).reduce((a, x) => a + x.bytes, 0) })),
   findings: KIND === 'empty' ? [] : items.filter(x => !binned(x.id) && !gone.has(x.id)).map(x => ({ ...x })),
@@ -38,7 +40,8 @@ function picture(seed) {
 }
 const COMMANDS = {
   permission_check: () => ({ granted }), permission_request: () => { granted = true; setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 300); },
-  state: view,
+  state: view, apps_refresh: view,
+  apps_request: () => { usage = true; setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 300); },
   scan_start() { scanning = true; stopped = false; (async () => {
     for (let i = 1; i <= 5; i++) { await wait(120); if (stopped) break; say('scan-progress', { stage: 'files', files: i * 4211, bytes: used * i / 5, done: 0, total: 0 }); }
     if (!stopped) { say('scan-progress', { stage: 'photos', files: 0, bytes: 0, done: 40, total: 90 }); await wait(150); }

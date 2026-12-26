@@ -48,7 +48,7 @@ function draw() {
   else if (k === 'item') h = head(esc(v.n), G[v.g].c) + `<p><b class="gb">${size(v.gb)}</b>${note(v)}</p><p class="path">${esc(v.path)}</p>${strip(v)}<footer>${acts(chosen())}</footer>`;
   else if (k === 'bin') { const b = core.bin; h = head('Bin') + (b.length ? `<p>These still take up <b>${size(core.binGb())}</b>. Each one is deleted after 30 days, or empty the bin and get the space now.</p><ul class="rows">${b.map((e, i) => `<li class="binned"><span><b>${esc(e.n)}</b><small>${many(e.days, '1 day', 'days')} left</small></span><em>${size(e.gb)}</em><button type="button" data-back="${i}" aria-label="Put back ${esc(e.n)}">${icon('back')}</button></li>`).join('')}</ul><footer><button type="button" class="b1" data-a="empty">Empty now<small>frees ${size(core.binGb())}</small></button><button type="button" class="b2" data-a="allback">Put everything back</button></footer>` : '<p class="big">The bin is empty.</p>'); }
   else if (k === 'sure') h = head('Empty the bin?') + `<p>${doomed.length === 1 ? 'This file is' : `These ${doomed.length} files are`} deleted for good. This can't be undone.</p><footer><button type="button" class="b1" data-a="really">Delete for good<small>frees ${size(core.sum(core.bin.filter(e => doomed.includes(e.id))))}</small></button><button type="button" class="b2" data-a="tobin">Not yet</button></footer>`;
-  else if (k === 'inside') h = head("What's inside") + bars(Object.entries(core.S.areas).sort((a, b) => b[1] - a[1]).concat(core.bin.length ? [['Bin', core.binGb()]] : []), '') + (core.S.unreadable ? `<p>${many(core.S.unreadable, '1 folder or file', 'folders and files')} couldn't be read, so ${core.S.unreadable === 1 ? 'it is' : 'they are'} not counted.</p>` : '');
+  else if (k === 'inside') h = head("What's inside") + bars(Object.entries(core.S.areas).sort((a, b) => b[1] - a[1]).concat(core.bin.length ? [['Bin', core.binGb()]] : []), '') + (core.S.appsHidden ? '<footer><button type="button" class="b1" data-a="appsizes">Show app sizes<small>needs usage access</small></button></footer>' : core.S.apps.length ? '<p><b>Biggest apps</b></p>' + bars(core.S.apps.slice(0, 15), '') : '') + (core.S.unreadable ? `<p>${many(core.S.unreadable, '1 folder or file', 'folders and files')} couldn't be read, so ${core.S.unreadable === 1 ? 'it is' : 'they are'} not counted.</p>` : '');
   else if (k === 'grew') { const w = core.S.week; h = head('What grew this week');
     if (w?.status !== 'since') h += '<p class="big">Comes back next week. Sweep needs a week of sizes to compare.</p>';
     else if (!w.areas.length) h += '<p class="big">Nothing grew.</p>';
@@ -92,6 +92,7 @@ const A = {
   allback: () => { close(); putBack(core.bin.map(e => e.id)); },
   really: () => { const ids = doomed; close(); run(async () => { toast('Emptying the bin', null, true); const r = await core.empty(ids); toast(`${size(r.freed)} freed`); }); },
   rescan: () => { if (busy) return toast('One moment, still working'); close(); core.scan(); },
+  appsizes: () => core.invoke('apps_request').catch(e => toast(String(e))),
   look, install: () => run(async () => { toast('Getting the update', null, true); const r = await core.invoke('update_install'); toast(r.message); }),
 };
 $('#panel').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.pick !== undefined) {
@@ -112,7 +113,7 @@ function cover(title, text, button, act) {
 }
 core.on('need', () => cover('Sweep needs to see your files', 'To find what fills the phone, Android has to allow access to all files. Nothing leaves the phone.', 'Allow access', () => core.invoke('permission_request').catch(e => toast(String(e)))));
 let asking = false; // coming back from Android's settings
-document.addEventListener('visibilitychange', async () => { if (document.hidden || core.ready() || core.scanning() || asking || !COVER.querySelector('button')) return; asking = true; try { await core.check(); } finally { asking = false; } });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && core.ready() && core.S.appsHidden) return core.measureApps().catch(e => toast(String(e))); if (document.hidden || core.ready() || core.scanning() || asking || !COVER.querySelector('button')) return; asking = true; try { await core.check(); } finally { asking = false; } });
 const STAGES = { leftovers: 'Looking for leftovers', copies: 'Comparing copies', photos: 'Looking at photos' };
 core.on('progress', p => {
   const t = !p ? 'Looking at your files' : p.stage === 'files' ? `${p.files.toLocaleString('en')} files, ${size(p.bytes / GB)} so far` : STAGES[p.stage] + (p.total ? `, ${p.done.toLocaleString('en')} of ${p.total.toLocaleString('en')}` : '');

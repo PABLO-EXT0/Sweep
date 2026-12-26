@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sweep_core::leftovers::Platform;
-use sweep_core::session::Config;
+use sweep_core::session::{AppSize, Config};
 use tauri::{AppHandle, Manager};
 
 const FOLDER: &str = "vortexmc-apps";
@@ -46,6 +46,15 @@ pub fn access(_app: &AppHandle) -> Result<bool, String> {
 }
 
 pub fn request_access(_app: &AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
+/// Linux app sizes are not measured apart from the files.
+pub fn app_sizes(_app: &AppHandle) -> Option<Vec<AppSize>> {
+    None
+}
+
+pub fn request_usage_access(_app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
