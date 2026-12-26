@@ -310,3 +310,89 @@ fn app_sizes_count_under_apps_not_as_the_system() {
     assert_eq!(names, ["big", "small"]);
     assert_eq!(apps_area(&view), apps_area(&before) + 4010);
 }
+
+/// The same drive and data, as after closing Sweep and opening it again.
+fn reopen(s: Session) -> Session {
+    let config = s.config.clone();
+    drop(s);
+    Session::open(config).unwrap()
+}
+
+#[test]
+fn the_next_start_shows_the_last_scan_at_once() {
+    let (_t, root, s) = scanned();
+    let before = s.view();
+    let s = reopen(s);
+    let after = s.view();
+    assert_eq!(after.scanned_at, before.scanned_at);
+    assert_eq!(after.findings, before.findings);
+    assert_eq!(after.unscanned, before.unscanned);
+
+    // What went or changed since is not offered, and cannot be binned.
+    let old = one(&s, Group::Old);
+    let s = reopen(s);
+    put(&root, "Downloads/old.zip", b"edited", 0);
+    let failed = s.bin(std::slice::from_ref(&old.id));
+    assert!(failed.added.is_empty());
+    assert_eq!(failed.failed.len(), 1);
+    assert!(root.join("Downloads/old.zip").exists());
+    let s = reopen(s);
+    assert!(all(&s, Group::Old).is_empty());
+}
+
+#[test]
+fn leftovers_wait_for_the_check() {
+    let (_t, _root, s) = scanned();
+    let left = one(&s, Group::Left);
+    let s = reopen(s);
+    let refused = s.bin(std::slice::from_ref(&left.id));
+    assert!(refused.added.is_empty() && refused.failed.len() == 1);
+    s.scan(Vec::new(), &mut |_| {}).unwrap();
+    assert_eq!(s.bin(&[left.id]).added.len(), 1);
+}
+
+#[test]
+fn a_scan_behind_results_changes_them_only_at_the_end() {
+    let (_t, root, s) = scanned();
+    let before = s.view();
+    put(&root, "Downloads/more.zip", &bytes(9, 9000), 300);
+    let mut lists = 0;
+    let twin = one(&s, Group::Twin);
+    let mut binned = false;
+    s.scan(Vec::new(), &mut |e| match e {
+        Event::Results(_) => lists += 1,
+        // Binned after the files were listed, before the new list is in.
+        Event::Progress {
+            stage: Stage::Leftovers,
+            ..
+        } => {
+            assert_eq!(s.view().findings, before.findings);
+            assert_eq!(s.bin(std::slice::from_ref(&twin.id)).added.len(), 1);
+            binned = true;
+        }
+        _ => {}
+    })
+    .unwrap();
+    assert!(binned && lists == 0);
+    assert!(all(&s, Group::Twin).is_empty());
+    assert_eq!(all(&s, Group::Old).len(), 2);
+    let downloads = |v: &View| {
+        v.areas
+            .iter()
+            .find(|a| a.area == Area::Downloads)
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(downloads(&s.view()), downloads(&before) + 9000 - 5000);
+    assert_eq!(all(&reopen(s), Group::Old).len(), 2);
+}
+
+#[test]
+fn a_stopped_scan_leaves_the_results() {
+    let (_t, _root, s) = scanned();
+    let before = s.view();
+    let stopped = s.scan(Vec::new(), &mut |_| s.cancel());
+    assert!(matches!(stopped, Err(Error::Cancelled)));
+    assert_eq!(s.view().findings, before.findings);
+    assert_eq!(s.view().scanned_at, before.scanned_at);
+}

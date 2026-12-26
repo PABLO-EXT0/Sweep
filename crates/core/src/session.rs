@@ -23,6 +23,10 @@ use std::time::{Duration, Instant};
 const DAY: i64 = 86_400;
 const HISTORY_DAYS: i64 = 14;
 const THUMB_SIDE: u32 = 256;
+/// The last complete scan, kept in `data_dir` so the next start shows it at once.
+const SAVED: &str = "last-scan.json";
+/// Raise when [`Snapshot`] changes shape. Another version is scanned afresh.
+const SAVED_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Area {
@@ -35,7 +39,7 @@ pub enum Area {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Group {
     Big,
@@ -82,7 +86,7 @@ impl Config {
 }
 
 /// A file shown next to a finding, so that nothing is judged blind.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Shown {
     pub name: String,
     pub path: String,
@@ -91,7 +95,7 @@ pub struct Shown {
     pub thumb: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Finding {
     pub id: String,
     pub group: Group,
@@ -122,28 +126,28 @@ pub struct Disk {
     pub low: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AreaSize {
     pub area: Area,
     pub bytes: u64,
 }
 
 /// What one installed app takes up: the app, its private data and its cache.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSize {
     pub name: String,
     pub package: String,
     pub bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewItem {
     pub name: String,
     pub area: Area,
     pub bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -238,7 +242,7 @@ pub enum Event {
     Results(Box<View>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Record {
     finding: Finding,
     /// The files or the one folder. For a set, all of it.
@@ -287,6 +291,35 @@ struct State {
     scanned_at: Option<i64>,
     week: Option<Week>,
     unreadable: u64,
+    /// The results were read from disk and no scan has checked them yet.
+    saved: bool,
+    /// `unscanned` as it was when the saved results were made, so that what
+    /// changed since is not shown as the system's until the scan has sorted it.
+    unscanned: Option<u64>,
+    /// Set while a scan runs behind complete results, once it has listed the
+    /// files.
+    since: Option<Since>,
+}
+
+/// What the user did that a scan running behind the list may have missed.
+#[derive(Default)]
+struct Since {
+    areas: Vec<(Area, i64)>,
+    restored: Vec<Record>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    version: u32,
+    root: PathBuf,
+    scanned_at: i64,
+    areas: BTreeMap<Area, u64>,
+    unscanned: u64,
+    unreadable: u64,
+    week: Option<Week>,
+    apps: Option<Vec<AppSize>>,
+    records: Vec<Record>,
+    chosen: HashSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -332,14 +365,64 @@ impl Session {
         }])?;
         // Something that cannot be deleted now stays listed and is tried again.
         let _ = bin.purge_expired(bin::now());
-        Ok(Session {
+        let session = Session {
             config,
             bin,
             state: Mutex::default(),
             scanning: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             apps: Mutex::default(),
-        })
+        };
+        session.load();
+        Ok(session)
+    }
+
+    /// Brings back the last complete scan. Files that are gone or changed
+    /// since are left off the list.
+    fn load(&self) {
+        let Some(saved) = fs::read(self.config.data_dir.join(SAVED))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Snapshot>(&b).ok())
+            .filter(|s| s.version == SAVED_VERSION && s.root == self.config.root)
+        else {
+            return;
+        };
+        self.set_apps(saved.apps);
+        let mut state = self.lock();
+        *state = State {
+            records: saved.records.into_iter().filter(Record::valid).collect(),
+            chosen: saved.chosen,
+            areas: saved.areas,
+            scanned_at: Some(saved.scanned_at),
+            week: saved.week,
+            unreadable: saved.unreadable,
+            unscanned: Some(saved.unscanned),
+            saved: true,
+            ..State::default()
+        };
+    }
+
+    /// Writes complete results to disk. A failure only means the next start
+    /// scans before it shows anything.
+    fn save(&self, state: &State) {
+        let Some(scanned_at) = state.scanned_at else {
+            return;
+        };
+        let snapshot = Snapshot {
+            version: SAVED_VERSION,
+            root: self.config.root.clone(),
+            scanned_at,
+            areas: state.areas.clone(),
+            unscanned: self.view_of(state).unscanned,
+            unreadable: state.unreadable,
+            week: state.week.clone(),
+            apps: self.apps(),
+            records: state.records.clone(),
+            chosen: state.chosen.clone(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&snapshot) {
+            let _ = write_new(&self.config.data_dir.join(SAVED), &bytes);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -356,7 +439,13 @@ impl Session {
             apps.retain(|a| a.bytes > 0);
             apps.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
         }
-        *self.apps.lock().unwrap_or_else(PoisonError::into_inner) = apps;
+        // Apps newly shown or hidden move in or out of the unsorted space.
+        let mut state = self.lock();
+        let mut held = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.is_some() != apps.is_some() && !state.saved {
+            state.unscanned = None;
+        }
+        *held = apps;
     }
 
     fn apps(&self) -> Option<Vec<AppSize>> {
@@ -391,10 +480,10 @@ impl Session {
             scanning: self.scanning.load(Ordering::Relaxed),
             scanned_at: state.scanned_at,
             disk,
-            unscanned: if state.scanned_at.is_some() {
-                disk.used.saturating_sub(listed + bin_bytes)
-            } else {
-                0
+            unscanned: match (state.scanned_at, state.unscanned) {
+                (None, _) => 0,
+                (Some(_), Some(saved)) => saved,
+                (Some(_), None) => disk.used.saturating_sub(listed + bin_bytes),
             },
             areas,
             apps,
@@ -428,8 +517,19 @@ impl Session {
     fn run(&self, installed: Vec<String>, emit: &mut dyn FnMut(Event)) -> Result<()> {
         let cfg = &self.config;
         let cancel = &self.cancel;
-        // Old numbers are not shown as current.
-        {
+        // Behind complete results the scan is quiet: the list and the numbers
+        // stay as they are until it has finished, then change in one go.
+        let quiet = self.lock().scanned_at.is_some();
+        // Cleared however the scan ends.
+        struct Quiet<'a>(&'a Session);
+        impl Drop for Quiet<'_> {
+            fn drop(&mut self) {
+                self.0.lock().since = None;
+            }
+        }
+        let _quiet = Quiet(self);
+        // Partial numbers are not shown as current.
+        if !quiet {
             let mut state = self.lock();
             let acted = std::mem::take(&mut state.acted);
             let chosen = std::mem::take(&mut state.chosen);
@@ -525,10 +625,19 @@ impl Session {
         };
         {
             let mut state = self.lock();
-            state.areas = areas.clone();
-            state.unreadable = scan.unreadable;
+            if quiet {
+                state.since = Some(Since::default());
+            } else {
+                state.areas = areas.clone();
+                state.unreadable = scan.unreadable;
+            }
         }
-        self.publish(&found, now, emit);
+        let publish = |found: &Found, emit: &mut dyn FnMut(Event)| {
+            if !quiet {
+                self.publish(found, now, emit);
+            }
+        };
+        publish(&found, emit);
 
         emit(Event::Progress {
             stage: Stage::Leftovers,
@@ -544,7 +653,7 @@ impl Session {
         };
         found.left = leftovers::find(&env, cancel);
         check(cancel)?;
-        self.publish(&found, now, emit);
+        publish(&found, emit);
 
         let copies: Vec<FileEntry> = own_files
             .iter()
@@ -563,7 +672,7 @@ impl Session {
                 },
             );
         })?;
-        self.publish(&found, now, emit);
+        publish(&found, emit);
 
         // Two passes over the photos, counted as one.
         found.similar = photos::similar(&own_files, cancel, &mut |done, total| {
@@ -578,7 +687,7 @@ impl Session {
                 },
             );
         })?;
-        self.publish(&found, now, emit);
+        publish(&found, emit);
         found.blurry = photos::blurry(&own_files, cancel, &mut |done, total| {
             tick(
                 emit,
@@ -591,13 +700,44 @@ impl Session {
                 },
             );
         })?;
-        self.publish(&found, now, emit);
+        publish(&found, emit);
+
+        if quiet {
+            // Made before taking the lock, as it looks at the files.
+            let records = self.assemble(&found, now);
+            let mut state = self.lock();
+            let since = state.since.take().unwrap_or_default();
+            // What was binned or put back after the files were listed.
+            for (area, change) in since.areas {
+                let bytes = areas.entry(area).or_insert(0);
+                *bytes = bytes.saturating_add_signed(change);
+            }
+            self.adopt(&mut state, records);
+            for record in since.restored {
+                if record.valid()
+                    && !state
+                        .records
+                        .iter()
+                        .any(|r| r.finding.id == record.finding.id)
+                {
+                    state.records.push(record);
+                }
+            }
+            state
+                .records
+                .sort_by_key(|r| std::cmp::Reverse(r.finding.bytes));
+            state.areas = areas;
+            state.unreadable = scan.unreadable;
+        }
 
         // What was binned while the scan ran is already out of `areas`.
         let week = self.remember(&self.lock().areas.clone(), largest_new, now);
         let mut state = self.lock();
         state.week = Some(week);
         state.scanned_at = Some(bin::now());
+        state.saved = false;
+        state.unscanned = None;
+        self.save(&state);
         Ok(())
     }
 
@@ -637,23 +777,28 @@ impl Session {
         let records = self.assemble(found, now);
         let view = {
             let mut state = self.lock();
-            // Checked under the lock, so nothing binned meanwhile comes back.
-            state.records = records.into_iter().filter(Record::valid).collect();
-            let State {
-                records, chosen, ..
-            } = &mut *state;
-            for r in records.iter_mut().filter(|r| !r.finding.set.is_empty()) {
-                let keep: Vec<usize> = (0..r.targets.len())
-                    .filter(|&i| chosen.contains(&r.targets[i].path))
-                    .collect();
-                if !keep.is_empty() {
-                    r.keep = keep;
-                    refresh(r);
-                }
-            }
+            self.adopt(&mut state, records);
             self.view_of(&state)
         };
         emit(Event::Results(Box::new(view)));
+    }
+
+    /// Takes a new list, keeping the photos the user chose. Checked under the
+    /// lock, so nothing binned meanwhile comes back.
+    fn adopt(&self, state: &mut State, records: Vec<Record>) {
+        state.records = records.into_iter().filter(Record::valid).collect();
+        let State {
+            records, chosen, ..
+        } = state;
+        for r in records.iter_mut().filter(|r| !r.finding.set.is_empty()) {
+            let keep: Vec<usize> = (0..r.targets.len())
+                .filter(|&i| chosen.contains(&r.targets[i].path))
+                .collect();
+            if !keep.is_empty() {
+                r.keep = keep;
+                refresh(r);
+            }
+        }
     }
 
     /// Turns what was found into one list in which a file is up for removal
@@ -803,6 +948,7 @@ impl Session {
                 state.chosen.remove(&t.path);
             }
         }
+        self.save(&state);
         Ok(finding)
     }
 
@@ -832,6 +978,14 @@ impl Session {
                 continue;
             };
             let record = state.records[at].clone();
+            // A folder's own date does not show what changed deeper inside, and
+            // an app removed last time may be back.
+            if state.saved && record.finding.group == Group::Left {
+                out.failed.push(fail(
+                    "Sweep has to check this again first. Wait for the check to finish.".into(),
+                ));
+                continue;
+            }
             if record
                 .removable()
                 .any(|t| staying.iter().any(|s| s.starts_with(&t.path)))
@@ -882,11 +1036,17 @@ impl Session {
                 if let Some(bytes) = state.areas.get_mut(&area) {
                     *bytes = bytes.saturating_sub(item.size);
                 }
+                if let Some(since) = &mut state.since {
+                    since.areas.push((area, -(item.size as i64)));
+                }
                 waiting.insert(item.id.clone());
                 out.paths.push(item.original.clone());
                 out.added.push(self.entry(&item, bin::now()));
             }
             state.acted.push(Acted { records, waiting });
+        }
+        if !out.added.is_empty() {
+            self.save(&state);
         }
         out
     }
@@ -932,7 +1092,11 @@ impl Session {
                 Ok(path) => {
                     out.restored.push(id.clone());
                     if let Some(item) = item {
-                        *state.areas.entry(self.item_area(item)).or_insert(0) += item.size;
+                        let area = self.item_area(item);
+                        *state.areas.entry(area).or_insert(0) += item.size;
+                        if let Some(since) = &mut state.since {
+                            since.areas.push((area, item.size as i64));
+                        }
                     }
                     let at = state.acted.iter().position(|a| a.waiting.contains(id));
                     if let Some(at) = at {
@@ -958,12 +1122,18 @@ impl Session {
                     .iter()
                     .any(|r| r.finding.id == record.finding.id)
             {
+                if let Some(since) = &mut state.since {
+                    since.restored.push(record.clone());
+                }
                 state.records.push(record);
             }
         }
         state
             .records
             .sort_by_key(|r| std::cmp::Reverse(r.finding.bytes));
+        if !out.restored.is_empty() {
+            self.save(&state);
+        }
         out
     }
 
@@ -1071,14 +1241,20 @@ impl Session {
         });
         // Losing the history only means "This week" starts over.
         if let Ok(bytes) = serde_json::to_vec(&days) {
-            let _ = fs::create_dir_all(&self.config.data_dir).and_then(|()| {
-                let tmp = path.with_extension("tmp");
-                fs::write(&tmp, bytes)?;
-                fs::rename(&tmp, &path)
-            });
+            let _ = write_new(&path, &bytes);
         }
         week
     }
+}
+
+/// Replaces a file in one go, making its folder if needed.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
 }
 
 fn check(cancel: &AtomicBool) -> Result<()> {
